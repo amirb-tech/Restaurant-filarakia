@@ -106,6 +106,14 @@ test("pauses everything, holds work, and resumes", async () => {
   await page.getByRole("button", { name: "New task" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Held while paused"); await d.getByLabel("Assign to").selectOption({ label: "Nora, Senior Finance Analyst" }); await d.getByRole("button", { name: "Create task" }).click(); await page.waitForURL(/tasks\/[0-9a-f-]{36}/); await page.waitForTimeout(3000); await expect(page.locator("header").getByText("Assigned", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Resume agents" }).click(); await expect(page.locator("header").getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 });
+test("folds the sidebar to symbols and keeps what needs attention one press away", async () => {
+  await page.goto("/"); const nav = page.getByRole("navigation", { name: "Main" }), side = page.locator("aside"); await page.getByRole("button", { name: "Collapse sidebar" }).click(); await expect.poll(async () => (await side.boundingBox())!.width).toBe(56);
+  await page.reload(); expect((await side.boundingBox())!.width).toBe(56); await shot(page, "home-slim"); await nav.getByRole("link", { name: "Tasks" }).click(); await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Expand sidebar" }).click(); await expect.poll(async () => (await side.boundingBox())!.width).toBe(240); await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Live activity" })).toHaveCount(0); await expect(page.getByText("Help small restaurants get found.")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Needs attention/ }).click(); await expect(page.getByRole("dialog", { name: "Needs attention" })).toBeVisible(); await shot(page, "attention"); await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: /^Olivia, .*: Idle/ })).toBeAttached(); await page.getByRole("button", { name: "Stop animation" }).click(); await page.reload(); await page.getByRole("button", { name: "Play animation" }).click(); await expect(page.getByRole("button", { name: "Stop animation" })).toBeVisible();
+});
 test("keeps everything after signing out and in", async () => {
   await page.goto("/"); await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible(); await shot(page, "home"); await page.getByRole("button", { name: "Sign out" }).click(); await page.waitForURL("**/login"); await page.goto("/agents"); await page.waitForURL(/login/); await page.getByLabel("Email").fill(email); await page.getByLabel("Password").fill("correct-horse-9"); await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "Nora" }).first()).toBeVisible();

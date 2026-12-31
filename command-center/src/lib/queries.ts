@@ -19,3 +19,7 @@ export const approvals = async (q: Tx, org: string, o: { pending: boolean; limit
   from approvals p join agents a on a.id = p.agent_id left join tasks t on t.id = p.task_id left join users u on u.id = p.decided_by
   where p.organization_id = ${org} and p.status ${o.pending ? q`= 'pending'` : q`<> 'pending'`} ${o.task ? q`and p.task_id = ${o.task}` : q``} order by ${o.pending ? q`p.created_at` : q`p.decided_at desc nulls last`} limit ${o.limit ?? 100}`];
 export const taskRow = (q: Tx) => q`t.id, t.title, t.status, t.priority, t.routing, t.deadline, t.attention, t.error, t.updated_at, t.completed_at, a.name as agent, a.id as agent_id, a.avatar_url, a.kind as agent_kind, d.name as department, c.name as from_agent, t.parent_task_id from tasks t left join agents a on a.id = t.assignee_agent_id left join departments d on d.id = t.department_id left join agents c on c.id = t.created_by_agent`;
+
+/** Tasks one agent handed to another in the last few minutes. The office shows them as a visit. */
+export const handovers = async (q: Tx, org: string) => [...await q<{ id: string; from: string; to: string; title: string }[]>`select l.id, l.agent_id as "from", t.assignee_agent_id as "to", t.title from activity_logs l join tasks t on t.id = l.task_id
+  where l.organization_id = ${org} and l.action in ('task.delegated','task.routed') and l.created_at > now() - interval '3 minutes' and l.agent_id is not null and t.assignee_agent_id is not null and l.agent_id <> t.assignee_agent_id order by l.created_at`];

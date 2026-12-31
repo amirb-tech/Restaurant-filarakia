@@ -16,9 +16,9 @@ export function AssignSelect({ agents, departments, value, onChange, none = true
     {none && <option value="none">Leave unassigned</option>}</Select>;
 }
 const local = (d: Date | null) => (d ? new Date(new Date(d).getTime() - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
-export function NewTask({ agents, departments, open: others = [], assign, label = "New task", variant = "primary" }: { agents: AgentOption[]; departments: Dept[]; open?: { id: string; title: string }[]; assign?: string; label?: string; variant?: "primary" | "secondary" }) {
+export function NewTask({ agents, departments, open: others = [], assign, label = "New task", variant = "good", className }: { agents: AgentOption[]; departments: Dept[]; open?: { id: string; title: string }[]; assign?: string; label?: string; variant?: "good" | "secondary"; className?: string }) {
   const [open, setOpen] = useState(false);
-  return <><Button variant={variant} onClick={() => setOpen(true)}><Plus />{label}</Button><Dialog open={open} onOpenChange={setOpen} title="New task" wide><TaskForm agents={agents} departments={departments} others={others} assign={assign} done={() => setOpen(false)} /></Dialog></>;
+  return <><Button variant={variant} className={className} onClick={() => setOpen(true)}><Plus />{label}</Button><Dialog open={open} onOpenChange={setOpen} title="New task" wide><TaskForm agents={agents} departments={departments} others={others} assign={assign} done={() => setOpen(false)} /></Dialog></>;
 }
 export function TaskForm({ agents, departments, others = [], task, assign: preset, done }: { agents: AgentOption[]; departments: Dept[]; others?: { id: string; title: string }[]; task?: Task; assign?: string; done: () => void }) {
   const router = useRouter(), [requestId] = useState(() => crypto.randomUUID());
