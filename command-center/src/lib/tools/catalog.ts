@@ -29,11 +29,24 @@ export const TOOLS: ToolMeta[] = [
   { key: "http_get", name: "Read from an API", description: "GET from an allowed host", risk: "read", integration: "http" },
   { key: "http_request", name: "Write to an API", description: "POST, PUT, PATCH or DELETE on an allowed host", risk: "external", integration: "http" },
   { key: "n8n_trigger", name: "Run n8n workflow", description: "Start the configured workflow", risk: "external", integration: "n8n" },
+  { key: "app_find", name: "Look up app actions", description: "See what can be done in Outlook and other apps connected through Composio", risk: "read", integration: "composio" },
+  { key: "app_read", name: "Read from connected apps", description: "Read mail, calendars, files and more. Read-only", risk: "read", integration: "composio" },
+  { key: "app_action", name: "Act in connected apps", description: "Send, create, change or delete in a connected app", risk: "external", integration: "composio" },
+  { key: "vercel_status", name: "Look at Vercel", description: "Projects, deployments and build logs", risk: "read", integration: "vercel" },
+  { key: "vercel_redeploy", name: "Redeploy on Vercel", description: "Build and release an existing deployment again", risk: "external", integration: "vercel" },
+  { key: "supabase_projects", name: "List Supabase projects", description: "Names and state of your projects", risk: "read", integration: "supabase" },
+  { key: "supabase_query", name: "Query a Supabase database", description: "Look up data. Read-only", risk: "read", integration: "supabase" },
+  { key: "lovable_status", name: "Look at Lovable", description: "Projects and how a build is going", risk: "read", integration: "lovable" },
+  { key: "lovable_build", name: "Build in Lovable", description: "Start a project or ask for changes. Uses Lovable credits", risk: "external", integration: "lovable" },
+  { key: "lovable_publish", name: "Publish in Lovable", description: "Put a Lovable project online", risk: "external", integration: "lovable" },
+  { key: "lovable_link", name: "Prepare a Lovable link", description: "A link that opens Lovable with the description filled in", risk: "read" },
   // The Brain
   { key: "get_organization_overview", name: "Organization overview", description: "Live state of agents, work and problems", risk: "read", brainOnly: true },
   { key: "plan_workflow", name: "Plan workflow", description: "Create several linked tasks across agents", risk: "internal", brainOnly: true },
   { key: "pause_organization", name: "Pause everyone", description: "Stop all agents", risk: "external", brainOnly: true, alwaysApprove: true },
 ];
+/** Given to The Brain when a service is first connected, so it can be used straight away. Changes stay on "ask first". */
+export const BRAIN_STARTERS = ["composio", "vercel", "supabase", "lovable"];
 export const GRANTABLE = TOOLS.filter((t) => !t.core && !t.brainOnly);
 export const toolMeta = (key: string) => TOOLS.find((t) => t.key === key);
 export const toolLabel = (key: string | null | undefined) => (key ? toolMeta(key)?.name ?? key.replace(/^custom_/, "").replace(/_/g, " ") : "");

@@ -20,7 +20,7 @@ export const deleteAgentMemoryEntry = action("admin", uuid, (id, s) => asUser(s.
 
 export const generateBriefing = action("operator", z.null(), (_v, s) => createBriefing(s.org.id, "manual"), "Brief ready");
 export const saveBriefingSchedule = action("admin", z.object({ enabled: z.boolean(), time: z.string(), days: z.array(z.number().int().min(0).max(6)), timezone: z.string().refine(validTimezone, "Unknown time zone"),
-  deliver: z.array(z.object({ channel: z.enum(["email", "slack", "whatsapp"]), to: z.string().trim().max(200).optional() })).max(3) }), async (v, s) => {
+  deliver: z.array(z.object({ channel: z.enum(["email", "slack", "whatsapp", "telegram"]), to: z.string().trim().max(200).optional() })).max(4) }), async (v, s) => {
   for (const d of v.deliver) { if (d.channel === "email" && !z.email().safeParse(d.to).success) throw new UserError("Enter a valid email address for the brief."); if (d.channel === "whatsapp" && !/^\+?[\d\s()-]{8,20}$/.test(d.to ?? "")) throw new UserError("Enter the WhatsApp number with its country code."); }
   let cron: string; try { cron = dailyCron(v.time, v.days); } catch (e) { throw new UserError((e as Error).message); }
   await asUser(s.user.id, async (q) => {

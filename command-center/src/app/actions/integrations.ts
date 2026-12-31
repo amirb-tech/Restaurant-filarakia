@@ -10,7 +10,10 @@ import { xaiProvider } from "@/lib/llm/xai";
 import { env } from "@/lib/env";
 import { integrationDef } from "@/lib/integrations/catalog";
 import { slackTest, whatsappTest } from "@/lib/integrations/messaging";
+import { composio, lovable, supabase, vercel } from "@/lib/integrations/services";
 import { loadIntegration, saveIntegration } from "@/lib/integrations/store";
+import { connectTelegram, disconnectTelegram, startLink } from "@/lib/integrations/telegram";
+import { BRAIN_STARTERS, TOOLS } from "@/lib/tools/catalog";
 import type { Session } from "@/lib/auth";
 
 const audit = (s: Session, message: string) => asUser(s.user.id, async (q) => { await q`insert into activity_logs (organization_id, user_id, action, message) values (${s.org.id}, ${s.user.id}, 'integration.changed', ${message})`; });
@@ -37,6 +40,11 @@ export const connectIntegration = action("admin", z.object({ provider: z.string(
     } else if (provider === "xai") { await xaiProvider(v.api_key, env().XAI_BASE_URL).check(); status = "connected"; label = `Key ending ${v.api_key.slice(-4)}`; }
     else if (provider === "slack") { const r = await slackTest(v.bot_token); status = "connected"; label = r.team; }
     else if (provider === "whatsapp") { const r = await whatsappTest(v.access_token, v.phone_number_id); status = "connected"; label = r.display_phone_number ?? null; }
+    else if (provider === "telegram") { await connectTelegram(s.org.id, v.bot_token); await audit(s, `Connected ${def.name}`); return; }
+    else if (provider === "composio") { await composio.test(v.api_key); status = "connected"; label = `Key ending ${v.api_key.slice(-4)}`; }
+    else if (provider === "vercel") { const n = await vercel.test({ token: v.token, team: v.team_id }); status = "connected"; label = `${n}${n === 100 ? " or more" : ""} project${n === 1 ? "" : "s"}`; }
+    else if (provider === "supabase") { const n = await supabase.test(v.token); status = "connected"; label = `${n} project${n === 1 ? "" : "s"}`; }
+    else if (provider === "lovable") { await lovable.test(v.api_key); status = "connected"; label = `Key ending ${v.api_key.slice(-4)}`; }
     else if (provider === "http") {
       const hosts = v.allowed_hosts.split(/[\s,]+/).filter(Boolean);
       const bad = hosts.find((h) => !/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(h));
@@ -45,9 +53,23 @@ export const connectIntegration = action("admin", z.object({ provider: z.string(
     } else if (provider === "n8n") { const u = new URL(v.webhook_url); if (u.protocol !== "https:" && env().ALLOW_PRIVATE_NETWORK !== "true") throw new Error("The webhook must use https://"); label = u.hostname; }
   } catch (e) { throw new UserError(`Not saved. ${(e as Error).message}`); }
   await saveIntegration(s.org.id, provider, { status, config, secrets, account_label: label });
+  if (!old && BRAIN_STARTERS.includes(provider)) await asUser(s.user.id, async (q) => {
+    for (const t of TOOLS.filter((x) => x.integration === provider)) await q`insert into agent_tools (organization_id, agent_id, tool_key, mode)
+      select organization_id, id, ${t.key}, ${t.risk === "external" ? "approval" : "auto"} from agents where organization_id = ${s.org.id} and kind = 'brain' on conflict (agent_id, tool_key) do nothing`;
+  });
   await audit(s, `Connected ${def.name}`);
 }, "Saved");
+/** The address that ties the Telegram account opening it to the person who asked for it. */
+export const linkTelegram = action("operator", z.null(), async (_v, s) => { try { return await startLink(s.org.id, s.user.id); } catch (e) { throw new UserError((e as Error).message); } });
+export const unlinkTelegram = action("viewer", z.null(), async (_v, s) => { await db()`delete from telegram_links where organization_id = ${s.org.id} and user_id = ${s.user.id}`; }, "Your Telegram account is unlinked");
+
+const readable = async <T>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { throw new UserError((e as Error).message); } };
+export const listApps = action("admin", z.null(), (_v, s) => readable(() => composio.apps(s.org.id)));
+export const searchApps = action("admin", z.string().trim().min(2).max(80), (text, s) => readable(() => composio.search(s.org.id, text)));
+export const linkApp = action("admin", z.string().regex(/^[a-z0-9_-]{2,80}$/), (app, s) => readable(async () => { const url = await composio.link(s.org.id, app); await audit(s, `Started signing in to ${app} through Composio`); return url; }));
+export const removeApp = action("admin", z.string().regex(/^[\w-]{2,80}$/), (id, s) => readable(async () => { await composio.remove(s.org.id, id); await audit(s, "Removed an app connection from Composio"); }), "App removed");
 export const disconnectIntegration = action("admin", z.string(), async (provider, s) => {
+  if (provider === "telegram") await disconnectTelegram(s.org.id);
   await db().begin(async (q) => {
     const [i] = await q`update integrations set status = 'disconnected', config = '{}', scopes = '{}', account_label = null, last_error = null where organization_id = ${s.org.id} and provider = ${provider} returning id`;
     if (i) await q`delete from integration_secrets where integration_id = ${i.id}`;

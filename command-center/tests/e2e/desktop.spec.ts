@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { db } from "../../src/lib/db";
+import { saveIntegration } from "../../src/lib/integrations/store";
 import { shot, signUp, watch } from "./util";
 test.describe.configure({ mode: "serial" });
 let page: Page, email: string, errors: string[];
@@ -84,6 +86,22 @@ test("does not claim integrations it does not have, and accepts business data", 
   const r = await request.post("/api/ingest", { headers: { Authorization: `Bearer ${token}` }, data: { source: "e2e", metric: "revenue", value: 1250.5, unit: "EUR", date: new Date().toISOString().slice(0, 10) } }); expect(r.status()).toBe(200);
   expect((await request.post("/api/ingest", { headers: { Authorization: `Bearer ${token}x` }, data: {} })).status()).toBe(401);
   await page.goto("/performance"); await expect(page.getByText("revenue, EUR").first()).toBeVisible();
+});
+test("connects Composio, signs in to Outlook, and links Telegram", async () => {
+  await page.goto("/integrations"); const d = page.getByRole("dialog"), card = (n: string) => page.locator("section", { hasText: n }).first();
+  await card("Composio: Outlook").getByRole("button", { name: "Connect" }).click(); await d.getByLabel("API key").fill("nope"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(page.getByText(/Invalid API key/).first()).toBeVisible();
+  await d.getByLabel("API key").fill("ak_good"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(card("Composio: Outlook").getByText("No apps signed in yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in to Outlook or another app" }).click(); await d.getByLabel("Find an app").fill("trello"); await d.getByRole("button", { name: "Search" }).click(); await expect(d.getByText("Needs a setup step")).toBeVisible();
+  await d.getByLabel("Find an app").fill(""); await shot(page, "composio-apps");
+  await page.route("https://connect.composio.dev/**", (r) => r.fulfill({ status: 302, headers: { location: new URL(r.request().url()).searchParams.get("back")! + "&status=success" } }));
+  await d.getByRole("button", { name: "Sign in to Outlook" }).click(); await page.waitForURL(/app=outlook/); await expect(page.getByText("Signed in to Outlook.")).toBeVisible();
+  await card("Vercel").getByRole("button", { name: "Connect" }).click(); await d.getByLabel("Access token").fill("vercel-good"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(card("Vercel").getByText("2 projects")).toBeVisible();
+  await card("Lovable").getByRole("button", { name: "Connect" }).click(); await d.getByLabel("API key").fill("lov_x"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(page.getByText(/Not saved.*Lovable/).first()).toBeVisible(); await page.keyboard.press("Escape");
+  // Telegram needs a public https address, so here it is refused with the reason, then set up directly.
+  await card("Telegram").getByRole("button", { name: "Connect" }).click(); await d.getByLabel("Bot token").fill("123456789:AAaaBBbbCCccDDddEEeeFFff"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(page.getByText(/public https/).first()).toBeVisible(); await page.keyboard.press("Escape");
+  const [o] = await db()`select m.organization_id as id from organization_members m join users u on u.id = m.user_id where u.email = ${email}`;
+  await saveIntegration(o.id, "telegram", { status: "connected", account_label: "@kingsley_test_bot", secrets: { bot_token: "1:x", webhook_secret: "y" }, config: { bot_username: "kingsley_test_bot" } });
+  await page.reload(); await page.getByRole("button", { name: "Link my Telegram" }).click(); await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute("href", /^https:\/\/t\.me\/kingsley_test_bot\?start=[\w-]{32}$/); await shot(page, "connectors");
 });
 test("connects Grok only with a working key, and an agent answers with it", async () => {
   await page.goto("/integrations"); const card = page.locator("section", { hasText: "Grok (xAI)" }).first(), d = page.getByRole("dialog");

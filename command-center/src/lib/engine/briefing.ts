@@ -4,6 +4,7 @@ import { logActivity, notify } from "../activity";
 import { textOf } from "../llm";
 import { google } from "../integrations/google";
 import { slackPost, whatsappSend } from "../integrations/messaging";
+import { telegramAll } from "../integrations/telegram";
 import type { Agent, Organization } from "../types";
 import { findIssues } from "./insights";
 import { meteredCall } from "./metered";
@@ -54,7 +55,7 @@ export function briefingText(name: string, d: BriefingData, n: Narrative | null)
   return lines.join("\n");
 }
 
-export interface Delivery { channel: "email" | "slack" | "whatsapp"; to?: string }
+export interface Delivery { channel: "email" | "slack" | "whatsapp" | "telegram"; to?: string }
 
 /** Builds a briefing from recorded data. If no model is available the measured sections are still produced, without a written summary. */
 export async function createBriefing(orgId: string, trigger: "manual" | "scheduled", deliver: Delivery[] = []): Promise<string> {
@@ -82,6 +83,7 @@ export async function createBriefing(orgId: string, trigger: "manual" | "schedul
     try {
       if (d.channel === "email") await google.sendMail(orgId, { to: d.to!, subject: `Morning brief: ${org.name}`, body: text });
       else if (d.channel === "slack") await slackPost(orgId, d.to, text);
+      else if (d.channel === "telegram") await telegramAll(orgId, text);
       else await whatsappSend(orgId, d.to!, text.slice(0, 4000));
       deliveries.push({ ...d, ok: true });
     } catch (e) { deliveries.push({ ...d, ok: false, error: (e as Error).message }); }

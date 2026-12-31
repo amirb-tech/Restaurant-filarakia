@@ -1,8 +1,8 @@
 "use server";
 import { z } from "zod";
 import { action, kick, UserError } from "@/lib/action";
-import { asUser, db } from "@/lib/db";
-import { afterDecision } from "@/lib/engine/approvals";
+import { asUser } from "@/lib/db";
+import { decideAs } from "@/lib/engine/decide";
 import { nextRun } from "@/lib/schedule";
 
 const uuid = z.uuid();
@@ -77,14 +77,7 @@ export const addDependency = action("operator", z.object({ task_id: uuid, depend
 export const removeDependency = action("operator", uuid, async (id, s) => { await asUser(s.user.id, async (q) => { await q`delete from task_dependencies where id = ${id} and organization_id = ${s.org.id}`; }); kick(s.org.id); }, "Dependency removed");
 
 export const decideApproval = action("operator", z.object({ id: uuid, approve: z.boolean(), note: z.string().max(2000).optional() }), async (v, s) => {
-  const r = await asUser(s.user.id, async (q) => {
-    const x = await q`update approvals set status = ${v.approve ? "approved" : "rejected"}, decided_by = ${s.user.id}, decided_at = now(), decision_note = ${v.note || null} where id = ${v.id} and organization_id = ${s.org.id} and status = 'pending' returning summary, task_id`;
-    if (x.length) await q`insert into activity_logs (organization_id, user_id, task_id, action, message, level) values (${s.org.id}, ${s.user.id}, ${x[0].task_id}, ${v.approve ? "approval.approved" : "approval.rejected"}, ${`${v.approve ? "Approved" : "Rejected"}: ${x[0].summary}`}, ${v.approve ? "success" : "warning"})`;
-    return x;
-  });
-  if (!r.length) throw new UserError("This was already decided.");
-  await afterDecision(v.id);
-  await db()`update notifications set read_at = now() where organization_id = ${s.org.id} and dedupe_key = ${`approval:${r[0].task_id}`} and read_at is null`;
+  if (!(await decideAs(s.org.id, s.user.id, v))) throw new UserError("This was already decided.");
   kick(s.org.id);
 });
 

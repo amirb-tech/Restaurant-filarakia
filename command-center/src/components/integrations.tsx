@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { connectIntegration, createIngestToken, deleteCustomTool, disconnectIntegration, saveCustomTool } from "@/app/actions/integrations";
 import type { IntegrationDef } from "@/lib/integrations/catalog";
+import { ConnectedApps, TelegramLink } from "./connected-apps";
 import { Ago } from "./bits";
 import { Badge, Button, Empty, Field, Input, Panel, PanelHead, Select, Textarea, type Tone } from "./ui/core";
 import { Confirm, Dialog } from "./ui/overlay";
@@ -10,13 +11,14 @@ import { useAction } from "./use-action";
 
 export interface IntegrationState { status: "disconnected" | "configured" | "connected" | "error"; label: string | null; error: string | null; checked: Date | null; config: Record<string, unknown>; scopes: string[]; server?: boolean }
 const LABEL: Record<string, [Tone, string]> = { connected: ["good", "Connected"], configured: ["accent", "Configured, not verified"], error: ["bad", "Error"], disconnected: ["neutral", "Not connected"] };
-export function IntegrationCard({ def: d, state: s, admin, googleReady, appUrl }: { def: IntegrationDef; state: IntegrationState; admin: boolean; googleReady: boolean; appUrl: string }) {
+export function IntegrationCard({ def: d, state: s, admin, googleReady, appUrl, telegram }: { telegram?: { name: string } | null; def: IntegrationDef; state: IntegrationState; admin: boolean; googleReady: boolean; appUrl: string }) {
   const [open, setOpen] = useState(false), [ask, setAsk] = useState(false), [token, setToken] = useState(""), [off, busy] = useAction(disconnectIntegration, () => setAsk(false)), [make, making] = useAction(createIngestToken, setToken);
   const on = s.status !== "disconnected", own = on && !s.server, [tone, text] = LABEL[s.status];
   return <Panel className="flex flex-col p-4"><div className="flex items-start justify-between gap-3"><h2 className="font-semibold">{d.name}</h2><Badge tone={tone}>{text}</Badge></div><p className="mt-1 text-muted">{d.description}</p><p className="mt-2 text-[13px] text-faint">{d.capabilities.join(", ")}</p>
     {(s.label || s.error || s.checked) && <p className="mt-2 text-[13px] break-words">{s.label}{s.checked && <span className="text-faint"> checked <Ago at={s.checked} /></span>}{s.error && <span className="block text-bad">{s.error}</span>}</p>}
     {d.id === "google" && !googleReady && <p className="mt-2 text-[13px] text-warn">The server needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET before anyone can sign in.</p>}
     {d.id === "google" && s.scopes.length > 0 && <p className="mt-2 text-[13px] text-faint">Permissions: {s.scopes.filter((x) => x.includes("auth/")).map((x) => x.split("auth/")[1]).join(", ")}</p>}
+    {d.id === "telegram" && on && <TelegramLink linked={telegram ?? null} />}{d.id === "composio" && on && admin && <ConnectedApps />}
     {admin && d.kind !== "derived" && <div className="mt-auto flex flex-wrap gap-2 pt-4">{d.kind === "form" && <Button size="sm" variant={on ? "secondary" : "primary"} onClick={() => setOpen(true)}>{s.server ? "Use your own key" : on ? "Change" : "Connect"}</Button>}{d.kind === "oauth" && googleReady && <Button asChild size="sm" variant={on ? "secondary" : "primary"}><a href="/api/integrations/google/start">{on ? "Reconnect" : "Sign in with Google"}</a></Button>}{d.kind === "token" && <Button size="sm" variant={on ? "secondary" : "primary"} disabled={making} onClick={() => make(null)}>{on ? "Replace token" : "Create token"}</Button>}{own && <Button size="sm" variant="ghost" onClick={() => setAsk(true)}>Disconnect</Button>}{d.docs && <Button asChild size="sm" variant="ghost"><a href={d.docs} target="_blank" rel="noreferrer">Get credentials<ExternalLink /></a></Button>}</div>}
     <Dialog open={open} onOpenChange={setOpen} title={`Connect ${d.name}`} description={d.verifiable ? "The credentials are tested before they are saved, then stored encrypted." : "Stored encrypted. This service cannot be tested without using it, so it shows as configured."}><Connect def={d} config={s.config} had={own} done={() => setOpen(false)} /></Dialog>
     <Confirm open={ask} onOpenChange={setAsk} title={`Disconnect ${d.name}?`} text="The stored credentials are deleted, and tools that need them stop working." action="Disconnect" busy={busy} onConfirm={() => off(d.id)} />

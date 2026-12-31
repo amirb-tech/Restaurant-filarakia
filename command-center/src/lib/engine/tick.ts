@@ -5,6 +5,7 @@ import { createBriefing, type Delivery } from "./briefing";
 import { evaluateAlerts, runHealthChecks } from "./health";
 import { findIssues } from "./insights";
 import { routeTask } from "./route";
+import { deliverTelegram } from "./telegram";
 import { LEASE_SECONDS, runTask } from "./run-task";
 
 type Job = { id: string; organization_id: string; kind: string; name: string; cron: string; timezone: string; payload: Record<string, unknown>; next_run_at: Date | null };
@@ -72,6 +73,7 @@ export async function housekeeping(onlyOrg?: string) {
     if (!id) break;
     await routeTask(id); n++;
   }
+  await deliverTelegram(onlyOrg).catch((e) => console.error("[telegram]", (e as Error).message));
   return n;
 }
 export async function claimTask(onlyOrg?: string) {

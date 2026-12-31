@@ -3,6 +3,8 @@ import { env } from "../env";
 import { notify } from "../activity";
 import { getProvider } from "../llm";
 import { google, googleConfigured } from "../integrations/google";
+import { composio, lovable, supabase, vercel } from "../integrations/services";
+import { telegramCheck } from "../integrations/telegram";
 import { slackTest, whatsappTest } from "../integrations/messaging";
 import { loadIntegration, markIntegration } from "../integrations/store";
 import { spend } from "./metered";
@@ -42,6 +44,15 @@ export async function runHealthChecks(orgId: string): Promise<void> {
   if (s?.secrets) await probe("slack", async () => `Connected to ${(await slackTest(s.secrets!.bot_token)).team}`, "slack");
   const wa = await loadIntegration(orgId, "whatsapp");
   if (wa?.secrets) await probe("whatsapp", async () => `Number ${(await whatsappTest(wa.secrets!.access_token, String(wa.config.phone_number_id))).display_phone_number ?? "verified"}`, "whatsapp");
+  const n = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const others: [string, () => Promise<string>][] = [
+    ["telegram", () => telegramCheck(orgId)],
+    ["composio", async () => { const a = (await composio.apps(orgId, true)).map((x) => x.app); return a.length ? `Signed in to ${a.join(", ")}` : "The key works. No apps signed in yet"; }],
+    ["vercel", async () => n(await vercel.check(orgId), "project")],
+    ["supabase", async () => n(await supabase.check(orgId), "project")],
+    ["lovable", async () => { await lovable.check(orgId); return "The key works"; }],
+  ];
+  await Promise.all(others.map(async ([id, check]) => { if (await loadIntegration(orgId, id)) await probe(id, check, id); }));
   const [jobs] = await sql`select count(*) filter (where last_status = 'failed')::int as bad, count(*)::int as n, min(last_error) filter (where last_status = 'failed') as err from scheduled_jobs where organization_id = ${orgId} and enabled`;
   await put("scheduled jobs", jobs.bad ? "degraded" : "healthy", jobs.bad ? `${jobs.bad} of ${jobs.n} failed on their last run: ${jobs.err}` : `${jobs.n} scheduled`);
   await sql`delete from health_checks where organization_id = ${orgId} and created_at < now() - interval '30 days'`;

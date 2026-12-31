@@ -41,12 +41,25 @@ In `.env.local`, set at least:
 | WhatsApp | Cloud API access token and phone number ID | Integrations |
 | HTTP APIs | List of allowed hosts, optional auth header | Integrations |
 | n8n | Production webhook URL | Integrations |
+| Telegram | Bot token from [@BotFather](https://t.me/BotFather), and a public `https` `APP_URL` | Integrations, then "Link my Telegram" for each person |
+| Composio (Outlook and 1,000+ apps) | API key from dashboard.composio.dev | Integrations, then sign in to each app there |
+| Vercel | Access token | Integrations |
+| Supabase | Access token. Only the read-only query endpoint is used | Integrations |
+| Lovable | API key, which Lovable gives to Business and Enterprise workspaces | Integrations |
 | Web search | Nothing extra. It comes with Anthropic and xAI | Granted per agent |
 | Business data | A token you create in the app | Integrations, then `POST /api/ingest` |
 
 Google shows a warning to users of an unverified OAuth client. While the client is in testing mode, add yourself as a test user.
 
 Claude Opus 5.6 is the default model and needs 30-day data retention on your Anthropic organization. If yours has zero data retention, pick another model in Settings and on each agent. Requests also turn on Anthropic's server-side fallback, so a declined request can be answered by another Claude model.
+
+### Telegram
+
+Each person links their own Telegram account with a one-time link. The bot ignores everyone else, and only works in private chats. A message goes to The Brain, or to one agent when it starts with `@Name`. Results, approval requests and problems are sent back. A decision made with a button counts as that person's decision, with their role checked again.
+
+### Composio
+
+App connections are filed under the organization's id at Composio. An action counts as reading only when Composio marks it as read-only. Everything else goes through the approval rules. Supabase is left out here, because the separate Supabase connection cannot change data.
 
 ### Sending business figures
 

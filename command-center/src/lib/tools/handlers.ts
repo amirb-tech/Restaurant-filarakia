@@ -6,18 +6,26 @@ import { saveAgentMemory, searchMemory } from "../memory";
 import { google } from "../integrations/google";
 import { n8nTrigger, slackPost, whatsappSend } from "../integrations/messaging";
 import { hostAllowed, safeFetch } from "../integrations/safe-fetch";
+import { composio, lovable, lovableLink, ownSupabaseProject, supabase, vercel } from "../integrations/services";
 import { loadIntegration } from "../integrations/store";
 import type { Agent, Organization, Task } from "../types";
 
 export interface ToolContext { agent: Agent; org: Organization; task?: Task; conversationId?: string; signal?: AbortSignal }
 /** `waitFor` parks the current task until the listed tasks end. */
 export type ToolOutput = { text: string; waitFor?: string[] };
-export interface Handler<S extends z.ZodType = z.ZodType> { description: string; input: S; run(input: z.infer<S>, ctx: ToolContext): Promise<ToolOutput> }
-const tool = <S extends z.ZodType>(description: string, input: S, run: (i: z.infer<S>, ctx: ToolContext) => Promise<ToolOutput>): Handler => ({ description, input, run }) as unknown as Handler;
+/** `ask` returns a reason when this particular call needs a person's approval, whatever the agent's settings are. */
+export interface Handler<S extends z.ZodType = z.ZodType> { description: string; input: S; ask?(input: z.infer<S>): string | null; run(input: z.infer<S>, ctx: ToolContext): Promise<ToolOutput> }
+const tool = <S extends z.ZodType>(description: string, input: S, run: (i: z.infer<S>, ctx: ToolContext) => Promise<ToolOutput>, ask?: (i: z.infer<S>) => string | null): Handler => ({ description, input, run, ask }) as unknown as Handler;
 const json = (v: unknown): ToolOutput => ({ text: JSON.stringify(v, null, 1) });
 export class ToolError extends Error {}
 
 const priority = z.enum(["low", "normal", "high", "urgent"]).default("normal");
+const appCall = z.object({ action: z.string().regex(/^[A-Za-z0-9_-]{3,150}$/).describe("The action from app_find"), arguments_json: z.string().max(100_000).default("{}").describe("Its input as a JSON object string") });
+const args = (s: string): Record<string, unknown> => {
+  let v: unknown; try { v = JSON.parse(s || "{}"); } catch { throw new ToolError("arguments_json is not valid JSON."); }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new ToolError("arguments_json must be a JSON object.");
+  return v as Record<string, unknown>;
+};
 const agentRef = z.string().min(1).describe("The agent's name or id, from list_colleagues");
 
 async function findAgent(ctx: ToolContext, ref: string, scope: "any" | "reports"): Promise<Agent> {
@@ -195,6 +203,34 @@ export const HANDLERS: Record<string, Handler> = {
     }),
   n8n_trigger: tool("Start the organization's n8n workflow with a JSON payload.", z.object({ payload_json: z.string().max(100_000).describe("Payload as a JSON string") }),
     async (i, ctx) => json(await n8nTrigger(ctx.org.id, { agent: ctx.agent.name, task_id: ctx.task?.id ?? null, data: JSON.parse(i.payload_json) }, ctx.signal))),
+  app_find: tool("Find actions in the apps connected through Composio, such as Outlook. Without need, lists the connected apps. Each result says whether it changes something and what input it takes: run it with app_read or app_action.",
+    z.object({ need: z.string().max(300).optional().describe("What you want to do, such as: search mail"), app: z.string().max(80).optional().describe("App name from the list, such as outlook") }),
+    async (i, ctx) => json(i.need ? await composio.find(ctx.org.id, i.need, i.app) : (await composio.apps(ctx.org.id)).map(({ app, status }) => ({ app, status })))),
+  app_read: tool("Run a read-only action found with app_find.", appCall, async (i, ctx) => json(await composio.run(ctx.org.id, i.action, args(i.arguments_json), "read"))),
+  app_action: tool("Run an action found with app_find that sends, creates, changes or deletes something.", appCall, async (i, ctx) => json(await composio.run(ctx.org.id, i.action, args(i.arguments_json), "change"))),
+  vercel_status: tool("Look at Vercel. show=projects lists projects with their latest deployment, show=deployments lists recent ones, show=build_log reads the log of one deployment.",
+    z.object({ show: z.enum(["projects", "deployments", "build_log"]), project: z.string().max(200).optional().describe("Project id, to filter deployments"), deployment_id: z.string().max(200).optional().describe("Needed for build_log") }), async (i, ctx) => {
+      if (i.show === "projects") return json(await vercel.projects(ctx.org.id));
+      if (i.show === "deployments") return json(await vercel.deployments(ctx.org.id, i.project, 20));
+      if (!i.deployment_id) throw new ToolError("Give the deployment_id.");
+      return { text: (await vercel.buildLog(ctx.org.id, i.deployment_id)).slice(-20_000) || "The log is empty." };
+    }),
+  vercel_redeploy: tool("Build and release an existing Vercel deployment again, to the same target.", z.object({ deployment_id: z.string().min(1).max(200), project: z.string().max(200).describe("The project's name, shown to the person who approves"), reason: z.string().min(3).max(300) }),
+    async (i, ctx) => json(await vercel.redeploy(ctx.org.id, i.deployment_id))),
+  supabase_projects: tool("List the organization's Supabase projects.", z.object({}), async (_i, ctx) => json(await supabase.projects(ctx.org.id))),
+  supabase_query: tool("Run a read-only SQL query on a Supabase project. Write schema-qualified names, such as public.orders, and add a limit. Only looking up is possible.",
+    z.object({ project_ref: z.string().regex(/^[a-z0-9]{10,40}$/).describe("ref from supabase_projects"), sql: z.string().min(6).max(10_000), reason: z.string().min(3).max(300).describe("What this is for, in plain words") }), async (i, ctx) => {
+      if (i.project_ref === ownSupabaseProject() && /command_center|vault|auth\s*"?\s*\./i.test(i.sql)) throw new ToolError("The command center's own data, accounts and secrets cannot be queried.");
+      return { text: JSON.stringify(await supabase.query(ctx.org.id, i.project_ref, i.sql)).slice(0, 40_000) };
+    }, (i) => (i.project_ref === ownSupabaseProject() ? "This database also holds the command center's own records, so every query on it needs approval." : null)),
+  lovable_status: tool("Look at Lovable. Without project_id, lists projects. With message_id, tells how that build is going.",
+    z.object({ project_id: z.string().max(100).optional(), message_id: z.string().max(200).optional(), search: z.string().max(200).optional() }),
+    async (i, ctx) => json(i.project_id ? await lovable.status(ctx.org.id, i.project_id, i.message_id) : await lovable.projects(ctx.org.id, i.search))),
+  lovable_build: tool("Ask Lovable to build a new app, or to change an existing one when project_id is given. It uses the workspace's Lovable credits and runs in the background: follow it with lovable_status. Never send it twice for the same request.",
+    z.object({ project_id: z.string().max(100).optional(), workspace_id: z.string().max(100).optional(), name: z.string().max(80).optional(), instructions: z.string().min(10).max(50_000) }), async (i, ctx) => json(await lovable.build(ctx.org.id, i))),
+  lovable_publish: tool("Publish a Lovable project. It takes a while: check with lovable_status whether it is live before you say so.", z.object({ project_id: z.string().min(1).max(100), reason: z.string().min(3).max(300) }), async (i, ctx) => json(await lovable.publish(ctx.org.id, i.project_id))),
+  lovable_link: tool("Make a link that opens Lovable with a description filled in. The CEO opens it and presses send. Nothing is built until then.", z.object({ instructions: z.string().min(10).max(6000), project_id: z.string().max(100).optional() }),
+    async (i) => ({ text: lovableLink(i.instructions, i.project_id) })),
   get_organization_overview: tool("Live state of the organization: agents, workload, items waiting on the CEO, failures, overdue work and spend. Use it for status questions.",
     z.object({}), async (_i, ctx) => { const { snapshot } = await import("../engine/insights"); return json(await snapshot(ctx.org.id)); }),
   pause_organization: tool("Emergency stop for every agent. Only when the CEO asks for it. The CEO must confirm.", z.object({ reason: z.string().min(3).max(300) }),

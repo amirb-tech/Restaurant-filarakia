@@ -14,7 +14,7 @@ const grantsOf = (agentId: string) => db()<Grant[]>`select tool_key, mode from a
 function applicable(m: ToolMeta, agent: Agent, grants: Map<string, Grant["mode"]>): Grant["mode"] | null {
   if (m.brainOnly) return agent.kind === "brain" ? "auto" : null;
   // The Brain coordinates by default: these internal tools come with the role.
-  if (agent.kind === "brain" && ["delegate_task", "record_decision", "share_knowledge", "get_performance_report", "get_business_metrics"].includes(m.key)) return "auto";
+  if (agent.kind === "brain" && ["delegate_task", "record_decision", "share_knowledge", "get_performance_report", "get_business_metrics", "lovable_link"].includes(m.key)) return "auto";
   return grants.get(m.key) ?? null;
 }
 
@@ -44,7 +44,7 @@ export async function availableTools(agent: Agent, org: Organization, chat: bool
 export type GateResult = { kind: "done"; text: string; isError: boolean } | { kind: "wait"; taskIds: string[] } | { kind: "approval"; reason: string; summary: string; input: unknown };
 
 export function summarize(agent: string, tool: string, input: Record<string, unknown>): string {
-  const pick = ["to", "channel", "title", "subject", "url", "reason", "agent"].filter((k) => typeof input[k] === "string").map((k) => `${k}: ${String(input[k]).slice(0, 120)}`);
+  const pick = ["to", "channel", "title", "subject", "url", "action", "project", "name", "reason", "agent"].filter((k) => typeof input[k] === "string").map((k) => `${k}: ${String(input[k]).slice(0, 120)}`);
   return `${agent} wants to use ${toolLabel(tool)}${pick.length ? ` (${pick.join(", ")})` : ""}`;
 }
 
@@ -90,7 +90,8 @@ export async function callTool(ctx: ToolContext, name: string, rawInput: unknown
     input = r.data as Record<string, unknown>;
   }
 
-  if (decision.action === "approval" && !opts.approved) return { kind: "approval", reason: decision.reason, summary: summarize(agent.name, name, input), input };
+  const ask = decision.action === "approval" ? decision.reason : custom ? null : HANDLERS[name].ask?.(input as never) ?? null;
+  if (ask && !opts.approved) return { kind: "approval", reason: ask, summary: summarize(agent.name, name, input), input };
 
   if (risk === "external") {
     const [{ ok }] = await db()`select hit_rate_limit(${`ext:${agent.id}`}, ${agent.max_external_actions_per_hour}, 3600) as ok`;
