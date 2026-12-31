@@ -43,6 +43,12 @@ test("runs a real task, and the result can be reviewed", async () => {
   await page.waitForURL(/tasks\/[0-9a-f-]{36}/); await expect(page.getByText("Review result")).toBeVisible({ timeout: 12_000 }); await shot(page, "task-review"); await page.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator("header").getByText("Completed")).toBeVisible(); await expect(page.getByText("[Simulated reply]").first()).toBeVisible(); await page.getByLabel("Note").fill("Used in the March plan"); await page.getByRole("button", { name: "Add note" }).click(); await expect(page.locator("li", { hasText: "Used in the March plan" })).toBeVisible(); await shot(page, "task-done");
 });
+test("assigns an unowned task from its page", async () => {
+  await page.goto("/tasks"); await page.getByRole("main").getByRole("link", { name: /Write our onboarding checklist/ }).first().click(); await page.waitForURL(/tasks\/[0-9a-f-]{36}/); await expect(page.getByText("Unassigned")).toBeVisible();
+  await page.getByRole("button", { name: "Assign", exact: true }).click(); const d = page.getByRole("dialog"); await expect(d.getByLabel("Assign to")).toHaveValue("brain"); await shot(page, "task-assign"); await d.getByRole("button", { name: "Assign", exact: true }).click();
+  await expect(d).toHaveCount(0); await expect(page.getByText("Review result")).toBeVisible({ timeout: 30_000 }); await expect(page.getByText("Unassigned")).toHaveCount(0); await expect(page.getByText(/Assigned "Write our onboarding checklist" to The Brain/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Accept" }).click(); await expect(page.locator("header").getByText("Completed")).toBeVisible();
+});
 test("The Brain delegates from a conversation and reports back", async () => {
   await page.goto("/brain"); const box = page.getByLabel(/^Message /).first(); await box.fill("Ask marketing to research three new opportunities."); await box.press("Enter");
   await expect(page.getByText(/finished/).first()).toBeVisible({ timeout: 40_000 }); await expect(page.getByRole("main").getByText("Rhea").first()).toBeVisible(); await shot(page, "brain");

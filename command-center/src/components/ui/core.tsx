@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 
 export const buttonStyle = cva("inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-[background,border-color,color,transform] active:scale-[.98] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0", {
   variants: {
-    variant: { primary: "bg-accent text-accent-ink hover:bg-[#5de0f5]", secondary: "border border-line-strong bg-raised text-ink hover:bg-hover", ghost: "text-muted hover:bg-hover hover:text-ink", danger: "border border-bad/40 bg-bad/10 text-bad hover:bg-bad/20" },
+    variant: { primary: "bg-accent text-accent-ink hover:bg-[#5de0f5]", secondary: "border border-line-strong bg-raised text-ink hover:bg-hover", ghost: "text-muted hover:bg-hover hover:text-ink", good: "bg-good text-[#05250e] hover:bg-[#5ad87a]", danger: "border border-bad/40 bg-bad/10 text-bad hover:bg-bad/20" },
     size: { md: "h-9 px-3.5", sm: "h-8 px-2.5 text-[13px]", icon: "size-9", iconSm: "size-8" },
   }, defaultVariants: { variant: "secondary", size: "md" },
 });

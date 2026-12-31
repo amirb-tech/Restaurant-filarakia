@@ -40,6 +40,19 @@ export const updateTask = action("operator", Base.extend({ id: uuid }), async ({
   });
   kick(s.org.id);
 }, "Task saved");
+/** Changes only who does the task, so it cannot overwrite an edit made elsewhere. */
+export const assignTask = action("operator", z.object({ id: uuid, assign: Base.shape.assign.refine((x) => x !== "none", "Choose who should do this") }), async ({ id, assign }, s) => {
+  await asUser(s.user.id, async (q) => {
+    const [t] = await q`select status, title from tasks where id = ${id} and organization_id = ${s.org.id} for update`;
+    if (!t || !["pending", "assigned"].includes(t.status)) throw new UserError("This task can no longer be reassigned.");
+    const to = target(assign); let name = "The Brain";
+    if (to.assignee_agent_id) { const [a] = await q`select name, department_id from agents where id = ${to.assignee_agent_id} and organization_id = ${s.org.id}`; if (!a) throw new UserError("That agent no longer exists."); name = a.name; to.department_id = a.department_id; }
+    else if (to.department_id) { const [d] = await q`select name from departments where id = ${to.department_id} and organization_id = ${s.org.id}`; if (!d) throw new UserError("That department no longer exists."); name = d.name; }
+    await q`update tasks set ${q({ ...to, attention: null, run_after: new Date() } as unknown as Record<string, never>)} where id = ${id}`;
+    await q`insert into activity_logs (organization_id, user_id, task_id, action, message) values (${s.org.id}, ${s.user.id}, ${id}, 'task.assigned', ${`Assigned "${t.title}" to ${name}`})`;
+  });
+  kick(s.org.id);
+}, "Task assigned");
 export const cancelTask = action("operator", uuid, async (id, s) => {
   const r = await asUser(s.user.id, async (q) => {
     const x = await q`update tasks set status = 'cancelled', attention = null, completed_at = now() where id = ${id} and organization_id = ${s.org.id} and status in ('pending','assigned','running','waiting_approval') returning title`;
