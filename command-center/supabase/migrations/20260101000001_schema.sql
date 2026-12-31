@@ -2,23 +2,27 @@
 create extension if not exists pg_trgm with schema extensions;
 create extension if not exists pgcrypto with schema extensions;
 
--- ---------- enums ----------
-create type public.org_role as enum ('owner','admin','operator','viewer');
-create type public.agent_status as enum ('active','paused','disabled');
-create type public.agent_kind as enum ('worker','brain');
-create type public.task_status as enum ('pending','assigned','running','waiting_approval','completed','failed','cancelled');
-create type public.task_priority as enum ('low','normal','high','urgent');
-create type public.execution_status as enum ('running','suspended','completed','failed','interrupted');
-create type public.approval_status as enum ('pending','approved','rejected','expired');
-create type public.integration_status as enum ('disconnected','configured','connected','error');
-create type public.memory_visibility as enum ('private','shared');
-create type public.org_memory_scope as enum ('organization','department','knowledge');
+-- Everything lives in its own schema, so the app can share a Supabase project with other apps.
+create schema command_center;
+grant usage on schema command_center to authenticated, service_role;
 
-create or replace function public.touch_updated_at() returns trigger language plpgsql set search_path = '' as $$
+-- ---------- enums ----------
+create type command_center.org_role as enum ('owner','admin','operator','viewer');
+create type command_center.agent_status as enum ('active','paused','disabled');
+create type command_center.agent_kind as enum ('worker','brain');
+create type command_center.task_status as enum ('pending','assigned','running','waiting_approval','completed','failed','cancelled');
+create type command_center.task_priority as enum ('low','normal','high','urgent');
+create type command_center.execution_status as enum ('running','suspended','completed','failed','interrupted');
+create type command_center.approval_status as enum ('pending','approved','rejected','expired');
+create type command_center.integration_status as enum ('disconnected','configured','connected','error');
+create type command_center.memory_visibility as enum ('private','shared');
+create type command_center.org_memory_scope as enum ('organization','department','knowledge');
+
+create or replace function command_center.touch_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at = now(); return new; end $$;
 
 -- ---------- tenancy ----------
-create table public.organizations (
+create table command_center.organizations (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(trim(name)) between 1 and 120),
   mission text not null default '',
@@ -36,7 +40,7 @@ create table public.organizations (
   updated_at timestamptz not null default now()
 );
 
-create table public.users (
+create table command_center.users (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null,
   full_name text not null default '',
@@ -44,32 +48,32 @@ create table public.users (
   updated_at timestamptz not null default now()
 );
 
-create table public.organization_members (
+create table command_center.organization_members (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  user_id uuid not null references public.users(id) on delete cascade,
-  role public.org_role not null default 'viewer',
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  user_id uuid not null references command_center.users(id) on delete cascade,
+  role command_center.org_role not null default 'viewer',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (organization_id, user_id)
 );
-create index on public.organization_members(user_id);
+create index on command_center.organization_members(user_id);
 
-create table public.organization_invites (
+create table command_center.organization_invites (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   email text not null,
-  role public.org_role not null check (role <> 'owner'),
-  invited_by uuid references public.users(id) on delete set null,
+  role command_center.org_role not null check (role <> 'owner'),
+  invited_by uuid references command_center.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (organization_id, email)
 );
 
 -- ---------- organization structure ----------
-create table public.departments (
+create table command_center.departments (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   name text not null check (length(trim(name)) between 1 and 80),
   description text not null default '',
   color text not null default '#22d3ee',
@@ -79,10 +83,10 @@ create table public.departments (
   unique (id, organization_id)
 );
 
-create table public.agents (
+create table command_center.agents (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  kind public.agent_kind not null default 'worker',
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  kind command_center.agent_kind not null default 'worker',
   name text not null check (length(trim(name)) between 1 and 80),
   avatar_url text,
   job_title text not null default '',
@@ -112,70 +116,70 @@ create table public.agents (
   timeout_seconds int not null default 600 check (timeout_seconds between 30 and 3600),
   daily_spend_limit_usd numeric(12,4) not null default 5 check (daily_spend_limit_usd >= 0),
   max_external_actions_per_hour int not null default 10 check (max_external_actions_per_hour between 0 and 1000),
-  status public.agent_status not null default 'active',
-  created_by uuid references public.users(id) on delete set null,
+  status command_center.agent_status not null default 'active',
+  created_by uuid references command_center.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (id, organization_id),
-  foreign key (department_id, organization_id) references public.departments(id, organization_id) on delete set null (department_id)
+  foreign key (department_id, organization_id) references command_center.departments(id, organization_id) on delete set null (department_id)
 );
-create index on public.agents(organization_id, status);
-create index on public.agents(department_id);
-create unique index one_brain_per_org on public.agents(organization_id) where kind = 'brain';
+create index on command_center.agents(organization_id, status);
+create index on command_center.agents(department_id);
+create unique index one_brain_per_org on command_center.agents(organization_id) where kind = 'brain';
 
-create table public.agent_relationships (
+create table command_center.agent_relationships (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
   manager_id uuid not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (agent_id),                    -- one manager per agent; no row = reports to the CEO
   check (agent_id <> manager_id),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade,
-  foreign key (manager_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade,
+  foreign key (manager_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
-create index on public.agent_relationships(manager_id);
-create index on public.agent_relationships(organization_id);
+create index on command_center.agent_relationships(manager_id);
+create index on command_center.agent_relationships(organization_id);
 
-create table public.agent_capabilities (
+create table command_center.agent_capabilities (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
   name text not null check (length(trim(name)) between 1 and 120),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (agent_id, name),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
 
-create table public.agent_tools (
+create table command_center.agent_tools (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
   tool_key text not null,               -- built-in key, or custom:<uuid>
   mode text not null default 'approval' check (mode in ('auto','approval')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (agent_id, tool_key),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
 
 -- ---------- tasks ----------
-create table public.tasks (
+create table command_center.tasks (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   title text not null check (length(trim(title)) between 1 and 300),
   description text not null default '',
-  status public.task_status not null default 'pending',
-  priority public.task_priority not null default 'normal',
+  status command_center.task_status not null default 'pending',
+  priority command_center.task_priority not null default 'normal',
   -- 'manual' waits for a person, 'brain' asks THE BRAIN to pick, 'direct' already has an assignee
   routing text not null default 'direct' check (routing in ('manual','brain','direct')),
   department_id uuid,
   assignee_agent_id uuid,
-  created_by_user uuid references public.users(id) on delete set null,
+  created_by_user uuid references command_center.users(id) on delete set null,
   created_by_agent uuid,
-  parent_task_id uuid references public.tasks(id) on delete set null,
+  parent_task_id uuid references command_center.tasks(id) on delete set null,
   depth int not null default 0,
   conversation_id uuid,
   deadline timestamptz,
@@ -197,19 +201,19 @@ create table public.tasks (
   updated_at timestamptz not null default now(),
   unique (organization_id, idempotency_key),
   unique (id, organization_id),
-  foreign key (department_id, organization_id) references public.departments(id, organization_id) on delete set null (department_id),
-  foreign key (assignee_agent_id, organization_id) references public.agents(id, organization_id) on delete set null (assignee_agent_id),
-  foreign key (created_by_agent, organization_id) references public.agents(id, organization_id) on delete set null (created_by_agent)
+  foreign key (department_id, organization_id) references command_center.departments(id, organization_id) on delete set null (department_id),
+  foreign key (assignee_agent_id, organization_id) references command_center.agents(id, organization_id) on delete set null (assignee_agent_id),
+  foreign key (created_by_agent, organization_id) references command_center.agents(id, organization_id) on delete set null (created_by_agent)
 );
-create index tasks_claim_idx on public.tasks(run_after, created_at) where status in ('assigned','pending');
-create index on public.tasks(organization_id, status, created_at desc);
-create index on public.tasks(assignee_agent_id, status);
-create index on public.tasks(parent_task_id);
-create index tasks_title_trgm on public.tasks using gin (title extensions.gin_trgm_ops);
+create index tasks_claim_idx on command_center.tasks(run_after, created_at) where status in ('assigned','pending');
+create index on command_center.tasks(organization_id, status, created_at desc);
+create index on command_center.tasks(assignee_agent_id, status);
+create index on command_center.tasks(parent_task_id);
+create index tasks_title_trgm on command_center.tasks using gin (title extensions.gin_trgm_ops);
 
-create table public.task_dependencies (
+create table command_center.task_dependencies (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   task_id uuid not null,
   depends_on_id uuid not null,
   -- 'blocks': prerequisite must complete. 'waits_for': parent resumes once the child ends, however it ends.
@@ -218,32 +222,32 @@ create table public.task_dependencies (
   updated_at timestamptz not null default now(),
   unique (task_id, depends_on_id),
   check (task_id <> depends_on_id),
-  foreign key (task_id, organization_id) references public.tasks(id, organization_id) on delete cascade,
-  foreign key (depends_on_id, organization_id) references public.tasks(id, organization_id) on delete cascade
+  foreign key (task_id, organization_id) references command_center.tasks(id, organization_id) on delete cascade,
+  foreign key (depends_on_id, organization_id) references command_center.tasks(id, organization_id) on delete cascade
 );
-create index on public.task_dependencies(depends_on_id);
+create index on command_center.task_dependencies(depends_on_id);
 
 -- task-specific memory layer
-create table public.task_context (
+create table command_center.task_context (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   task_id uuid not null,
-  agent_id uuid references public.agents(id) on delete set null,
-  user_id uuid references public.users(id) on delete set null,
+  agent_id uuid references command_center.agents(id) on delete set null,
+  user_id uuid references command_center.users(id) on delete set null,
   content text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (task_id, organization_id) references public.tasks(id, organization_id) on delete cascade
+  foreign key (task_id, organization_id) references command_center.tasks(id, organization_id) on delete cascade
 );
-create index on public.task_context(task_id, created_at);
+create index on command_center.task_context(task_id, created_at);
 
-create table public.task_executions (
+create table command_center.task_executions (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   task_id uuid not null,
-  agent_id uuid references public.agents(id) on delete set null,
+  agent_id uuid references command_center.agents(id) on delete set null,
   attempt int not null default 1,
-  status public.execution_status not null default 'running',
+  status command_center.execution_status not null default 'running',
   model text not null default '',
   state jsonb,                          -- append-only transcript + pending tool results, for resume
   iterations int not null default 0,
@@ -258,16 +262,16 @@ create table public.task_executions (
   finished_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (task_id, organization_id) references public.tasks(id, organization_id) on delete cascade
+  foreign key (task_id, organization_id) references command_center.tasks(id, organization_id) on delete cascade
 );
-create unique index one_live_execution_per_task on public.task_executions(task_id) where status in ('running','suspended','interrupted');
-create index on public.task_executions(organization_id, started_at desc);
-create index on public.task_executions(agent_id, started_at desc);
+create unique index one_live_execution_per_task on command_center.task_executions(task_id) where status in ('running','suspended','interrupted');
+create index on command_center.task_executions(organization_id, started_at desc);
+create index on command_center.task_executions(agent_id, started_at desc);
 
-create table public.execution_steps (
+create table command_center.execution_steps (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  execution_id uuid not null references public.task_executions(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  execution_id uuid not null references command_center.task_executions(id) on delete cascade,
   kind text not null check (kind in ('message','tool','system')),
   tool_key text,
   input jsonb,
@@ -277,110 +281,110 @@ create table public.execution_steps (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.execution_steps(execution_id, created_at);
+create index on command_center.execution_steps(execution_id, created_at);
 
 -- ---------- conversations ----------
-create table public.agent_conversations (
+create table command_center.agent_conversations (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
-  user_id uuid not null references public.users(id) on delete cascade,
+  user_id uuid not null references command_center.users(id) on delete cascade,
   title text not null default 'New conversation',
   channel text not null default 'chat' check (channel in ('chat','voice')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (id, organization_id),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
-create index on public.agent_conversations(agent_id, updated_at desc);
-create index on public.agent_conversations(user_id, updated_at desc);
-alter table public.tasks add foreign key (conversation_id) references public.agent_conversations(id) on delete set null;
+create index on command_center.agent_conversations(agent_id, updated_at desc);
+create index on command_center.agent_conversations(user_id, updated_at desc);
+alter table command_center.tasks add foreign key (conversation_id) references command_center.agent_conversations(id) on delete set null;
 
-create table public.conversation_messages (
+create table command_center.conversation_messages (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   conversation_id uuid not null,
   role text not null check (role in ('user','assistant','system')),
   content text not null,
   meta jsonb not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (conversation_id, organization_id) references public.agent_conversations(id, organization_id) on delete cascade
+  foreign key (conversation_id, organization_id) references command_center.agent_conversations(id, organization_id) on delete cascade
 );
-create index on public.conversation_messages(conversation_id, created_at);
+create index on command_center.conversation_messages(conversation_id, created_at);
 
 -- ---------- memory ----------
-create table public.agent_memory (
+create table command_center.agent_memory (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
-  visibility public.memory_visibility not null default 'private',
+  visibility command_center.memory_visibility not null default 'private',
   title text not null default '',
   content text not null check (length(content) between 1 and 20000),
   importance int not null default 3 check (importance between 1 and 5),
   source text not null default 'agent' check (source in ('agent','user')),
-  task_id uuid references public.tasks(id) on delete set null,
+  task_id uuid references command_center.tasks(id) on delete set null,
   search tsvector generated always as (to_tsvector('simple', coalesce(title,'') || ' ' || content)) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
-create index on public.agent_memory(agent_id, importance desc, updated_at desc);
-create index on public.agent_memory using gin(search);
+create index on command_center.agent_memory(agent_id, importance desc, updated_at desc);
+create index on command_center.agent_memory using gin(search);
 
-create table public.organizational_memory (
+create table command_center.organizational_memory (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  scope public.org_memory_scope not null default 'organization',
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  scope command_center.org_memory_scope not null default 'organization',
   department_id uuid,
   kind text not null default 'fact' check (kind in ('fact','decision','policy','document')),
   title text not null check (length(trim(title)) between 1 and 200),
   content text not null check (length(content) between 1 and 100000),
   importance int not null default 3 check (importance between 1 and 5),
-  created_by_user uuid references public.users(id) on delete set null,
-  created_by_agent uuid references public.agents(id) on delete set null,
+  created_by_user uuid references command_center.users(id) on delete set null,
+  created_by_agent uuid references command_center.agents(id) on delete set null,
   search tsvector generated always as (to_tsvector('simple', title || ' ' || content)) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check ((scope = 'department') = (department_id is not null)),
-  foreign key (department_id, organization_id) references public.departments(id, organization_id) on delete cascade
+  foreign key (department_id, organization_id) references command_center.departments(id, organization_id) on delete cascade
 );
-create index on public.organizational_memory(organization_id, scope, importance desc, updated_at desc);
-create index on public.organizational_memory using gin(search);
+create index on command_center.organizational_memory(organization_id, scope, importance desc, updated_at desc);
+create index on command_center.organizational_memory using gin(search);
 
 -- ---------- approvals, activity, notifications ----------
-create table public.approvals (
+create table command_center.approvals (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   kind text not null check (kind in ('tool','deliverable')),
   agent_id uuid not null,
-  task_id uuid references public.tasks(id) on delete cascade,
-  execution_id uuid references public.task_executions(id) on delete cascade,
-  conversation_id uuid references public.agent_conversations(id) on delete cascade,
+  task_id uuid references command_center.tasks(id) on delete cascade,
+  execution_id uuid references command_center.task_executions(id) on delete cascade,
+  conversation_id uuid references command_center.agent_conversations(id) on delete cascade,
   tool_key text,
   tool_use_id text,
   payload jsonb not null default '{}',
   summary text not null,
   reason text not null default '',
-  status public.approval_status not null default 'pending',
-  decided_by uuid references public.users(id) on delete set null,
+  status command_center.approval_status not null default 'pending',
+  decided_by uuid references command_center.users(id) on delete set null,
   decided_at timestamptz,
   decision_note text,
   executed_at timestamptz,              -- set before the action runs, so it can never run twice
   execution_result text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
-create index on public.approvals(organization_id, status, created_at desc);
-create index on public.approvals(execution_id);
+create index on command_center.approvals(organization_id, status, created_at desc);
+create index on command_center.approvals(execution_id);
 
-create table public.activity_logs (
+create table command_center.activity_logs (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  agent_id uuid references public.agents(id) on delete set null,
-  user_id uuid references public.users(id) on delete set null,
-  task_id uuid references public.tasks(id) on delete set null,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  agent_id uuid references command_center.agents(id) on delete set null,
+  user_id uuid references command_center.users(id) on delete set null,
+  task_id uuid references command_center.tasks(id) on delete set null,
   action text not null,
   message text not null,
   level text not null default 'info' check (level in ('info','success','warning','error')),
@@ -388,12 +392,12 @@ create table public.activity_logs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.activity_logs(organization_id, created_at desc);
-create index on public.activity_logs(agent_id, created_at desc);
+create index on command_center.activity_logs(organization_id, created_at desc);
+create index on command_center.activity_logs(agent_id, created_at desc);
 
-create table public.notifications (
+create table command_center.notifications (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   level text not null default 'info' check (level in ('info','success','warning','error')),
   title text not null,
   body text not null default '',
@@ -403,15 +407,15 @@ create table public.notifications (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.notifications(organization_id, created_at desc);
-create unique index notifications_dedupe on public.notifications(organization_id, dedupe_key) where read_at is null and dedupe_key is not null;
+create index on command_center.notifications(organization_id, created_at desc);
+create unique index notifications_dedupe on command_center.notifications(organization_id, dedupe_key) where read_at is null and dedupe_key is not null;
 
 -- ---------- operations ----------
-create table public.usage_events (
+create table command_center.usage_events (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
-  agent_id uuid references public.agents(id) on delete set null,
-  execution_id uuid references public.task_executions(id) on delete set null,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
+  agent_id uuid references command_center.agents(id) on delete set null,
+  execution_id uuid references command_center.task_executions(id) on delete set null,
   source text not null check (source in ('task','chat','routing','briefing')),
   provider text not null,
   model text not null,
@@ -427,12 +431,12 @@ create table public.usage_events (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.usage_events(organization_id, created_at desc);
-create index on public.usage_events(agent_id, created_at desc);
+create index on command_center.usage_events(organization_id, created_at desc);
+create index on command_center.usage_events(agent_id, created_at desc);
 
-create table public.health_checks (
+create table command_center.health_checks (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   component text not null,
   status text not null check (status in ('healthy','degraded','down','not_configured')),
   latency_ms int,
@@ -440,11 +444,11 @@ create table public.health_checks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.health_checks(organization_id, component, created_at desc);
+create index on command_center.health_checks(organization_id, component, created_at desc);
 
-create table public.alert_rules (
+create table command_center.alert_rules (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   metric text not null check (metric in ('failure_rate_24h','failed_tasks_24h','spend_today_usd','pending_approvals','overdue_tasks')),
   threshold numeric not null check (threshold >= 0),
   enabled boolean not null default true,
@@ -454,9 +458,9 @@ create table public.alert_rules (
   unique (organization_id, metric)
 );
 
-create table public.performance_metrics (
+create table command_center.performance_metrics (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   agent_id uuid not null,
   day date not null,
   tasks_completed int not null default 0,
@@ -469,15 +473,15 @@ create table public.performance_metrics (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (agent_id, day),
-  foreign key (agent_id, organization_id) references public.agents(id, organization_id) on delete cascade
+  foreign key (agent_id, organization_id) references command_center.agents(id, organization_id) on delete cascade
 );
-create index on public.performance_metrics(organization_id, day);
+create index on command_center.performance_metrics(organization_id, day);
 
-create table public.integrations (
+create table command_center.integrations (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   provider text not null,
-  status public.integration_status not null default 'disconnected',
+  status command_center.integration_status not null default 'disconnected',
   config jsonb not null default '{}',   -- non-secret settings only
   account_label text,
   scopes text[] not null default '{}',
@@ -489,16 +493,16 @@ create table public.integrations (
 );
 
 -- Ciphertext lives apart from integrations and is never readable through the API roles.
-create table public.integration_secrets (
-  integration_id uuid primary key references public.integrations(id) on delete cascade,
+create table command_center.integration_secrets (
+  integration_id uuid primary key references command_center.integrations(id) on delete cascade,
   ciphertext text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create table public.custom_tools (
+create table command_center.custom_tools (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   name text not null check (name ~ '^[a-z][a-z0-9_]{2,40}$'),
   description text not null check (length(description) between 10 and 2000),
   method text not null default 'POST' check (method in ('GET','POST','PUT','PATCH','DELETE')),
@@ -511,16 +515,16 @@ create table public.custom_tools (
   updated_at timestamptz not null default now(),
   unique (organization_id, name)
 );
-create table public.custom_tool_secrets (
-  custom_tool_id uuid primary key references public.custom_tools(id) on delete cascade,
+create table command_center.custom_tool_secrets (
+  custom_tool_id uuid primary key references command_center.custom_tools(id) on delete cascade,
   ciphertext text not null,             -- Authorization header value
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create table public.scheduled_jobs (
+create table command_center.scheduled_jobs (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   kind text not null check (kind in ('briefing','recurring_task','health_check','brain_review')),
   name text not null,
   cron text not null,
@@ -535,12 +539,12 @@ create table public.scheduled_jobs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.scheduled_jobs(next_run_at) where enabled;
-create index on public.scheduled_jobs(organization_id);
+create index on command_center.scheduled_jobs(next_run_at) where enabled;
+create index on command_center.scheduled_jobs(organization_id);
 
-create table public.briefing_reports (
+create table command_center.briefing_reports (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   period_start timestamptz not null,
   period_end timestamptz not null,
   data jsonb not null,                  -- the measured snapshot the narrative is written from
@@ -551,12 +555,12 @@ create table public.briefing_reports (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on public.briefing_reports(organization_id, created_at desc);
+create index on command_center.briefing_reports(organization_id, created_at desc);
 
 -- Business figures pushed in by the customer's own systems (n8n, HTTP). Nothing in the app invents these.
-create table public.business_metrics (
+create table command_center.business_metrics (
   id uuid primary key default gen_random_uuid(),
-  organization_id uuid not null references public.organizations(id) on delete cascade,
+  organization_id uuid not null references command_center.organizations(id) on delete cascade,
   source text not null,
   metric text not null,
   value numeric(18,4) not null,
@@ -568,13 +572,13 @@ create table public.business_metrics (
 );
 
 -- ---------- infrastructure ----------
-create table public.worker_heartbeats (
+create table command_center.worker_heartbeats (
   id text primary key,
   last_seen_at timestamptz not null default now(),
   started_at timestamptz not null default now(),
   last_error text
 );
-create table public.rate_limits (
+create table command_center.rate_limits (
   key text not null,
   window_start timestamptz not null,
   count int not null default 0,
@@ -583,6 +587,6 @@ create table public.rate_limits (
 
 -- updated_at triggers everywhere the column exists
 do $$ declare t text; begin
-  for t in select table_name from information_schema.columns where table_schema='public' and column_name='updated_at' loop
-    execute format('create trigger touch before update on public.%I for each row execute function public.touch_updated_at()', t);
+  for t in select table_name from information_schema.columns where table_schema='command_center' and column_name='updated_at' loop
+    execute format('create trigger touch before update on command_center.%I for each row execute function command_center.touch_updated_at()', t);
   end loop; end $$;

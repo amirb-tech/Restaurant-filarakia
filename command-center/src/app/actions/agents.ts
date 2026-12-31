@@ -98,9 +98,9 @@ export const uploadAvatar = action("admin", z.instanceof(FormData), async (form,
   if (!(f instanceof File) || !TYPES[f.type]) throw new UserError("Use a PNG, JPEG or WebP image.");
   if (f.size > 2 * 1024 * 1024) throw new UserError("The image must be smaller than 2 MB.");
   const sb = await supabaseServer(), path = `${s.org.id}/${randomUUID()}.${TYPES[f.type]}`;
-  const { error } = await sb.storage.from("avatars").upload(path, f, { contentType: f.type });
+  const { error } = await sb.storage.from("command-center-avatars").upload(path, f, { contentType: f.type });
   if (error) throw new UserError(`Upload failed: ${error.message}`);
-  return sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+  return sb.storage.from("command-center-avatars").getPublicUrl(path).data.publicUrl;
 });
 
 export const saveDepartment = action("admin", z.object({ id: uuid.optional(), name: z.string().trim().min(1).max(80), description: z.string().max(500), color: z.string().regex(/^#[0-9a-f]{6}$/i) }), ({ id, ...v }, s) => asUser(s.user.id, async (q) => {

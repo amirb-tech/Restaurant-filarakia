@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import postgres from "postgres";
 import { afterAll } from "vitest";
 import { asUser, db } from "@/lib/db";
 import { startMock, type Responder } from "../mock-anthropic";
 
+/** The local administrator. The app's own login cannot touch accounts or other schemas. */
+export const admin = postgres("postgresql://postgres:postgres@127.0.0.1:54322/postgres", { max: 2, idle_timeout: 1, onnotice: () => {} });
 export async function makeUser() {
   const id = randomUUID();
-  await db()`insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at) values (${id}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', ${id + "@test.local"}, now())`;
+  await admin`insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at) values (${id}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', ${id + "@test.local"}, now())`;
   return id;
 }
 export async function makeOrg(name = "Test org") {

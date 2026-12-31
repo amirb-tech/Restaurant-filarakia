@@ -66,12 +66,20 @@ npx supabase link --project-ref <ref>
 npm run db:push
 ```
 
+The app lives in its own schemas, `command_center` and `command_center_private`, so it can share a project with other apps. It connects as `command_center_app`, a login that cannot read anything else in the project. Give that login a password in the SQL editor:
+
+```sql
+alter role command_center_app password '<long random password>';
+```
+
+Accounts are shared by the whole project: anyone who can sign up to one app in it has an account in the other, but sees no organization there until invited.
+
 In Supabase under Authentication:
 - Set the site URL to your `APP_URL`, and add `<APP_URL>/auth/callback` as a redirect URL.
 - **Keep "Confirm email" on.** Invited people join by signing up with the invited address, so the address must be proven.
 - Connect your own SMTP server. The built-in one is limited to a few emails an hour.
 
-**2. App.** Any Node host works. On Vercel, set the root directory to `command-center`. Use the *transaction pooler* string for `DATABASE_URL`, and a new `ENCRYPTION_KEY`. Set the variables before building, because the `NEXT_PUBLIC_` ones are compiled in.
+**2. App.** Any Node host works. On Vercel, set the root directory to `command-center`. For `DATABASE_URL`, use the *transaction pooler* string with the user `command_center_app.<ref>` and the password you set, and a new `ENCRYPTION_KEY`. Set the variables before building, because the `NEXT_PUBLIC_` ones are compiled in.
 
 **3. Background work.** Pick one:
 

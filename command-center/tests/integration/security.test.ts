@@ -1,13 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { asAgent, asUser, db } from "@/lib/db";
 import { searchMemory } from "@/lib/memory";
-import { decideAs, makeAgent, makeOrg, makeTask, makeUser, member } from "./helpers";
+import { admin, decideAs, makeAgent, makeOrg, makeTask, makeUser, member } from "./helpers";
 afterAll(() => db().end());
 
 describe("tenant isolation", () => {
   it("hides every table of another organization", async () => {
     const a = await makeOrg("A"), b = await makeOrg("B"); await makeAgent(b.org, "Spy target"); await makeTask(b.org, null, "Secret");
-    const tables = (await db()`select distinct c.table_name as t from information_schema.columns c join information_schema.tables x using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'organization_id' and x.table_type in ('BASE TABLE','VIEW')`).map((r) => r.t as string);
+    const tables = (await db()`select distinct c.table_name as t from information_schema.columns c join information_schema.tables x using (table_schema, table_name) where c.table_schema = 'command_center' and c.column_name = 'organization_id' and x.table_type in ('BASE TABLE','VIEW')`).map((r) => r.t as string);
     expect(tables.length).toBeGreaterThan(25);
     for (const t of tables) expect((await asUser(a.user, (s) => s`select count(*)::int as n from ${s(t)} where organization_id = ${b.org}`))[0].n, t).toBe(0);
     expect(await asUser(a.user, (s) => s`select id from organizations where id = ${b.org}`)).toHaveLength(0);
@@ -21,6 +21,18 @@ describe("tenant isolation", () => {
     const { user } = await makeOrg();
     for (const q of ["select * from integration_secrets", "select * from custom_tool_secrets", "select state from task_executions", "select * from rate_limits"]) await expect(asUser(user, (s) => s.unsafe(q)), q).rejects.toThrow(/permission denied/);
     await expect(asUser(user, (s) => s`select * from claim_task(10)`)).rejects.toThrow(/permission denied/);
+  });
+});
+describe("sharing a project with other apps", () => {
+  it("keeps the app's login out of other schemas, accounts and the vault", async () => {
+    const t = `other_app_${Date.now()}`;
+    await admin.unsafe(`create table public.${t} (id int); insert into public.${t} values (1); grant all on public.${t} to authenticated, service_role`);
+    try {
+      for (const q of [`select * from public.${t}`, `insert into public.${t} values (2)`, "select * from auth.users", "select * from vault.decrypted_secrets", "create table public.nope (id int)", "set role service_role", "set role postgres"]) await expect(db().unsafe(q), q).rejects.toThrow(/permission denied/);
+    } finally { await admin.unsafe(`drop table public.${t}`); }
+  });
+  it("adds nothing to the public schema", async () => {
+    expect((await admin`select relname from pg_class where relnamespace = 'public'::regnamespace and relname in ('agents','tasks','integrations','notifications','users')`)).toHaveLength(0);
   });
 });
 describe("roles", () => {

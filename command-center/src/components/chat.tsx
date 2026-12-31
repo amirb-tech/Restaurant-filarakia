@@ -38,7 +38,7 @@ export function Chat({ agent, voice = false, canSend, suggestions = [], classNam
   useEffect(() => {
     if (!conv) return;
     const pull = () => void load(conv);
-    const close = subscribe(`conv:${conv}`, (ch) => ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "conversation_messages", filter: `conversation_id=eq.${conv}` }, pull).on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `conversation_id=eq.${conv}` }, pull));
+    const close = subscribe(`conv:${conv}`, (ch) => ch.on("postgres_changes", { event: "INSERT", schema: "command_center", table: "conversation_messages", filter: `conversation_id=eq.${conv}` }, pull).on("postgres_changes", { event: "*", schema: "command_center", table: "tasks", filter: `conversation_id=eq.${conv}` }, pull));
     const t = setInterval(pull, 10_000);
     return () => { clearInterval(t); close(); };
   }, [conv, load]);

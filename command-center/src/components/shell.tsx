@@ -79,8 +79,8 @@ function useLive(orgId: string) {
   useEffect(() => {
     const hit = () => { if (document.hidden) return; clearTimeout(t.current); t.current = setTimeout(() => router.refresh(), 500); };
     const close = subscribe(`org:${orgId}`, (ch) => {
-      for (const table of ["tasks", "agents", "approvals", "activity_logs", "notifications", "briefing_reports"]) ch = ch.on("postgres_changes", { event: "*", schema: "public", table, filter: `organization_id=eq.${orgId}` }, hit);
-      return ch.on("postgres_changes", { event: "UPDATE", schema: "public", table: "organizations", filter: `id=eq.${orgId}` }, hit);
+      for (const table of ["tasks", "agents", "approvals", "activity_logs", "notifications", "briefing_reports"]) ch = ch.on("postgres_changes", { event: "*", schema: "command_center", table, filter: `organization_id=eq.${orgId}` }, hit);
+      return ch.on("postgres_changes", { event: "UPDATE", schema: "command_center", table: "organizations", filter: `id=eq.${orgId}` }, hit);
     });
     const poll = setInterval(hit, 20_000); document.addEventListener("visibilitychange", hit);
     return () => { clearInterval(poll); clearTimeout(t.current); document.removeEventListener("visibilitychange", hit); close(); };
