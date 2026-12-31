@@ -46,4 +46,4 @@ Tiles set in on load, tiles turn, photo wipe, rows slide, the sun sets. All off 
 hero 1473186578172, fish 1467003909585, terrace 1559339352, cocktail 1514362545857, dinner 1414235077428
 
 ## To confirm with the owner
-Address, phone, email, opening hours (the old page listed two versions), and the three guest quotes.
+Email, opening hours (the old page listed two versions), and the three guest quotes.
