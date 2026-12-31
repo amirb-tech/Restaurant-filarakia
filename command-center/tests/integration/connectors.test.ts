@@ -168,6 +168,9 @@ describe("composio", () => {
     expect(await callTool(ctx, "app_action", { action: send.slug, arguments_json: '{"to":"a@b.c"}' })).toMatchObject({ kind: "approval", summary: expect.stringContaining(send.slug) });
     expect(await callTool(ctx, "app_read", { action: mail.slug, arguments_json: "[1]" })).toMatchObject({ isError: true });
   });
+  it("explains a key of the wrong kind without sending it", async () => {
+    await expect(composio.test("ck_abc")).rejects.toThrow(/"For You" key.*starts with ak_/); await expect(composio.test("uak_abc")).rejects.toThrow(/personal or organization key/); expect(calls).toHaveLength(0);
+  });
   it("signs in under the organization's own id and keeps Supabase out", async () => {
     const { org } = await setup();
     expect(await composio.link(org, "outlook")).toBe("https://connect.composio.dev/link/x");

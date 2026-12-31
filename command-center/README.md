@@ -42,7 +42,7 @@ In `.env.local`, set at least:
 | HTTP APIs | List of allowed hosts, optional auth header | Integrations |
 | n8n | Production webhook URL | Integrations |
 | Telegram | Bot token from [@BotFather](https://t.me/BotFather), and a public `https` `APP_URL` | Integrations, then "Link my Telegram" for each person |
-| Composio (Outlook and 1,000+ apps) | API key from dashboard.composio.dev | Integrations, then sign in to each app there |
+| Composio (Outlook and 1,000+ apps) | Project API key (starts with `ak_`) from Composio: Platform, your project, Settings, API Keys | Integrations, then sign in to each app there |
 | Vercel | Access token | Integrations |
 | Supabase | Access token. Only the read-only query endpoint is used | Integrations |
 | Lovable | API key, which Lovable gives to Business and Enterprise workspaces | Integrations |

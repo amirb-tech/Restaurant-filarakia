@@ -111,7 +111,12 @@ export const onlyReads = (tags: unknown) => Array.isArray(tags) && tags.includes
 const toAction = (t: Any): AppAction => ({ action: t.slug, app: t.toolkit?.slug, name: t.name, description: String(t.description ?? "").slice(0, 600), changes: !onlyReads(t.tags), input: t.input_parameters, version: t.version });
 
 export const composio = {
-  test: (key: string) => composioCall(key, "/connected_accounts?limit=1"),
+  async test(key: string) {
+    // Composio only says "invalid" for these, although the key itself is fine.
+    const kind = key.match(/^(ck|uak|oak)_/)?.[1];
+    if (kind) throw new Error(`This is ${kind === "ck" ? 'a "For You" key, made for connecting assistants such as Claude' : "a personal or organization key"}. The app needs a project key, which starts with ak_. In Composio, switch to Platform, choose your project, then Settings, API Keys, Create API Key.`);
+    return composioCall(key, "/connected_accounts?limit=1");
+  },
   /** Every connection is filed under the organization's id, so one organization never sees another's. */
   async apps(org: string, onlyActive = false): Promise<ConnectedApp[]> {
     const r = await composioCall(await composioKey(org), `/connected_accounts?${query({ user_ids: org, limit: "200", ...(onlyActive ? { statuses: "ACTIVE" } : {}) })}`);
