@@ -81,6 +81,8 @@ In Supabase under Authentication:
 | Best for | Long tasks, many agents | Vercel without a second host |
 | Limits | None beyond your own | One run must fit the function's time limit. A task cut off there is picked up again and counts as another attempt |
 
+On a free Vercel plan, set `CRON_SECRET` and let Supabase make the call: run [`supabase/cron.sql`](supabase/cron.sql), which explains its two settings.
+
 For cron on Vercel, set `CRON_SECRET` and add this as `vercel.json`. Running every minute needs a paid Vercel plan.
 
 ```json
