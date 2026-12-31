@@ -18,11 +18,12 @@ test("creates a department and an agent with the wizard", async () => {
   await expect(page.getByRole("heading", { name: "Finance" })).toBeVisible(); await shot(page, "departments");
   await page.goto("/agents/new"); await page.getByLabel("Name", { exact: true }).fill("Nora"); await page.getByLabel("Job title").fill("Finance Analyst"); await page.getByLabel("Department").selectOption({ label: "Finance" }); await page.getByLabel("Reports to").selectOption({ label: "Olivia, Chief Operating Officer" });
   await page.locator('input[type="file"]').setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
-  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeVisible(); await shot(page, "wizard-1");
+  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /./ })).toHaveCount(30); await page.getByRole("radio", { name: /Red hair in a bun/ }).check({ force: true }); await expect(page.locator('img[src="/avatars/04.webp"]')).toHaveCount(2); await shot(page, "wizard-1");
   const next = page.getByRole("button", { name: "Continue" }); await next.click(); await page.getByLabel("Personality").fill("Careful and direct"); await next.click();
   await page.getByLabel("Add a responsibility").fill("Track spending"); await page.getByLabel("Add a responsibility").press("Enter"); await next.click();
   await page.getByRole("radio", { name: /2\. Operator/ }).check(); await page.getByLabel("Post to Slack permission").selectOption("approval"); await page.getByLabel("Record decision permission").selectOption("auto"); await shot(page, "wizard-tools"); await next.click(); await shot(page, "wizard-model"); await next.click();
-  await page.getByRole("button", { name: "Create agent" }).click(); await expect(page.getByRole("heading", { name: "Nora" })).toBeVisible(); await expect(page.getByText("Finance Analyst")).toBeVisible();
+  await page.getByRole("button", { name: "Create agent" }).click(); await expect(page.getByRole("heading", { name: "Nora" })).toBeVisible(); await expect(page.getByText("Finance Analyst")).toBeVisible(); await expect(page.getByRole("main").locator('img[src="/avatars/04.webp"]').first()).toBeVisible();
 });
 test("edits, pauses, resumes, duplicates and deletes an agent", async () => {
   await page.getByRole("link", { name: "Edit" }).click(); await page.getByLabel("Job title").fill("Senior Finance Analyst"); await page.getByRole("button", { name: "Save agent" }).click(); await expect(page.getByText("Senior Finance Analyst")).toBeVisible();

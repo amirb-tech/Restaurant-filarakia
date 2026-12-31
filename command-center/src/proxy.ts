@@ -22,4 +22,4 @@ export async function proxy(request: NextRequest) {
   }
   return response;
 }
-export const config = { matcher: ["/((?!api/cron|api/ingest|api/health|_next/static|_next/image|icon.svg|manifest.webmanifest).*)"] };
+export const config = { matcher: ["/((?!api/cron|api/ingest|api/health|_next/static|_next/image|avatars/|icon.svg|manifest.webmanifest).*)"] };

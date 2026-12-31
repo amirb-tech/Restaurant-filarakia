@@ -147,6 +147,7 @@ A tool that was not granted is never offered to the agent. Settings has a switch
 
 ### Choices worth knowing
 
+- The agent form offers 30 built-in avatars, or your own picture. To add one, put a square image in `public/avatars` and add its description to `src/lib/avatars.ts`.
 - Costs are estimates from list prices in `src/lib/llm/models.ts`. Your provider's invoice is the reference. Update the prices there if they change.
 - Voice input uses the browser's own speech recognition, available in Chrome, Edge and Safari. Some browsers send audio to their vendor. Elsewhere the microphone is off and typing works the same.
 - Alerts appear in the app. Email, Slack and WhatsApp delivery is available for the morning brief.
