@@ -1,0 +1,89 @@
+import { expect, test, type Page } from "@playwright/test";
+import { shot, signUp, watch } from "./util";
+test.describe.configure({ mode: "serial" });
+let page: Page, email: string, errors: string[];
+test.beforeAll(async ({ browser }) => { page = await browser.newPage(); errors = watch(page); });
+test.afterAll(async () => { await page.close(); });
+test.afterEach(() => { expect(errors.splice(0)).toEqual([]); });
+
+test("signs up, creates an organization and shows honest numbers", async () => {
+  email = await signUp(page, "Harbor Studio");
+  await expect(page.getByRole("link", { name: /^Agents 18/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Completed 0/ })).toBeVisible();
+  await expect(page.getByText("The background worker is not running")).toHaveCount(0);
+  await shot(page, "home-empty");
+});
+test("creates a department and an agent with the wizard", async () => {
+  await page.goto("/departments"); await page.getByRole("button", { name: "New department" }).click(); await page.getByLabel("Name").fill("Finance"); await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "Finance" })).toBeVisible(); await shot(page, "departments");
+  await page.goto("/agents/new"); await page.getByLabel("Name", { exact: true }).fill("Nora"); await page.getByLabel("Job title").fill("Finance Analyst"); await page.getByLabel("Department").selectOption({ label: "Finance" }); await page.getByLabel("Reports to").selectOption({ label: "Olivia, Chief Operating Officer" });
+  await page.locator('input[type="file"]').setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeVisible(); await shot(page, "wizard-1");
+  const next = page.getByRole("button", { name: "Continue" }); await next.click(); await page.getByLabel("Personality").fill("Careful and direct"); await next.click();
+  await page.getByLabel("Add a responsibility").fill("Track spending"); await page.getByLabel("Add a responsibility").press("Enter"); await next.click();
+  await page.getByRole("radio", { name: /2\. Operator/ }).check(); await page.getByLabel("Post to Slack permission").selectOption("approval"); await page.getByLabel("Record decision permission").selectOption("auto"); await shot(page, "wizard-tools"); await next.click(); await shot(page, "wizard-model"); await next.click();
+  await page.getByRole("button", { name: "Create agent" }).click(); await expect(page.getByRole("heading", { name: "Nora" })).toBeVisible(); await expect(page.getByText("Finance Analyst")).toBeVisible();
+});
+test("edits, pauses, resumes, duplicates and deletes an agent", async () => {
+  await page.getByRole("link", { name: "Edit" }).click(); await page.getByLabel("Job title").fill("Senior Finance Analyst"); await page.getByRole("button", { name: "Save agent" }).click(); await expect(page.getByText("Senior Finance Analyst")).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Pause" }).click(); await expect(page.getByRole("button", { name: "Resume" })).toBeVisible(); await page.getByRole("button", { name: "Resume" }).click(); await expect(page.getByRole("main").getByRole("button", { name: "Pause" })).toBeVisible();
+  await page.getByRole("button", { name: "More actions for Nora" }).click(); await page.getByRole("menuitem", { name: "Duplicate" }).click(); await expect(page.getByRole("heading", { name: "Nora (copy)" })).toBeVisible();
+  await page.getByRole("button", { name: "More actions for Nora (copy)" }).click(); await page.getByRole("menuitem", { name: "Delete" }).click(); await page.getByRole("button", { name: "Delete agent" }).click(); await page.waitForURL("**/agents"); await expect(page.getByText("Nora", { exact: true })).toBeVisible(); await expect(page.getByText("Nora (copy)", { exact: true })).toHaveCount(0); await shot(page, "agents");
+});
+test("changes the hierarchy by dragging in the chart", async () => {
+  await page.goto("/organization"); const nora = page.locator(".react-flow__node", { hasText: "Nora" }), maya = page.locator(".react-flow__node", { hasText: "Marketing Director" }); await expect(nora).toBeVisible(); await page.waitForTimeout(500); await shot(page, "organization");
+  const a = (await nora.boundingBox())!, b = (await maya.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height * 0.3); await page.mouse.down(); await page.mouse.move(a.x + 40, a.y + 40, { steps: 4 }); await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.4, { steps: 12 }); await page.mouse.up();
+  await expect(page.getByText("Reporting line changed")).toBeVisible(); await page.reload(); await page.locator(".react-flow__node", { hasText: "Nora" }).click(); await page.waitForURL("**/agents/**"); await expect(page.getByRole("link", { name: "Maya" })).toBeVisible();
+  await page.goto("/organization"); await page.getByRole("button", { name: "Collapse departments" }).click(); await expect(page.locator(".react-flow__node", { hasText: "Maya" })).toHaveCount(0); await page.getByRole("button", { name: "Expand all" }).click(); await expect(page.locator(".react-flow__node", { hasText: "Maya" })).toBeVisible();
+});
+test("runs a real task, and the result can be reviewed", async () => {
+  await page.goto("/tasks"); await page.getByRole("button", { name: "New task" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Summarize our spending rules"); await d.getByLabel("Assign to").selectOption({ label: "Nora, Senior Finance Analyst" }); await d.getByRole("switch").click(); await shot(page, "task-form"); await d.getByRole("button", { name: "Create task" }).click();
+  await page.waitForURL(/tasks\/[0-9a-f-]{36}/); await expect(page.getByText("Review result")).toBeVisible({ timeout: 12_000 }); await shot(page, "task-review"); await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.locator("header").getByText("Completed")).toBeVisible(); await expect(page.getByText("[Simulated reply]").first()).toBeVisible(); await page.getByLabel("Note").fill("Used in the March plan"); await page.getByRole("button", { name: "Add note" }).click(); await expect(page.locator("li", { hasText: "Used in the March plan" })).toBeVisible(); await shot(page, "task-done");
+});
+test("The Brain delegates from a conversation and reports back", async () => {
+  await page.goto("/brain"); const box = page.getByLabel(/^Message /).first(); await box.fill("Ask marketing to research three new opportunities."); await box.press("Enter");
+  await expect(page.getByText(/finished/).first()).toBeVisible({ timeout: 40_000 }); await expect(page.getByRole("main").getByText("Rhea").first()).toBeVisible(); await shot(page, "brain");
+  await page.goto("/tasks?status=completed"); await expect(page.getByRole("main").getByRole("link", { name: /Rhea/ })).toBeVisible();
+});
+test("asks before a sensitive action and never acts alone", async () => {
+  await page.goto("/brain"); const box = page.getByLabel(/^Message /).first(); await box.fill("Pause everyone please"); await box.press("Enter"); await expect(page.getByRole("button", { name: "Reject" })).toBeVisible();
+  await expect(page.getByText("All agents are paused")).toHaveCount(0); await shot(page, "brain-approval"); await page.getByRole("button", { name: "Reject" }).click(); await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
+  await page.goto("/approvals"); await expect(page.getByText("rejected", { exact: false }).first()).toBeVisible(); await shot(page, "approvals");
+});
+test("stores, finds, edits and deletes memory", async () => {
+  await page.goto("/brain"); await page.getByRole("button", { name: "Add memory" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Zebra pricing rule"); await d.getByLabel("Content").fill("Never discount more than ten percent."); await d.getByRole("button", { name: "Save" }).click(); await expect(page.getByText("Zebra pricing rule")).toBeVisible();
+  await page.getByLabel("Search all memory").fill("discount more"); await expect(page.getByText("How we write")).toHaveCount(0); await expect(page.getByText("Zebra pricing rule")).toBeVisible();
+  await page.getByRole("button", { name: "Edit Zebra pricing rule" }).click(); await d.getByLabel("Title").fill("Zebra rule two"); await d.getByRole("button", { name: "Save" }).click(); await page.getByRole("button", { name: "Delete Zebra rule two" }).click(); await d.getByRole("button", { name: "Delete" }).click(); await expect(page.getByText("Zebra rule two", { exact: true })).toHaveCount(0);
+});
+test("prepares a brief from recorded data", async () => {
+  await page.goto("/brief"); await page.getByRole("button", { name: "Prepare a brief now" }).first().click(); await expect(page.getByText("Simulated brief from the offline test model.").first()).toBeVisible({ timeout: 30_000 }); await expect(page.getByRole("link", { name: /Summarize our spending rules/ })).toBeVisible(); await expect(page.getByText("No business data is connected.")).toBeVisible(); await shot(page, "brief");
+  await page.getByRole("button", { name: "Schedule" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Time", { exact: true }).fill("06:45"); await d.getByRole("button", { name: "Save schedule" }).click(); await expect(page.getByText(/Prepared at 06:45/)).toBeVisible();
+});
+test("shows health and performance from what really ran", async () => {
+  await page.goto("/health"); await page.getByRole("button", { name: "Check now" }).click(); await expect(page.getByText("Checks finished")).toBeVisible(); await expect(page.getByText("Healthy").first()).toBeVisible(); await shot(page, "health");
+  await page.goto("/performance"); await expect(page.getByRole("cell", { name: "Nora" })).toBeVisible(); await page.getByRole("button", { name: "Show table" }).first().click(); await expect(page.getByRole("columnheader", { name: "Day" })).toBeVisible(); await page.getByRole("button", { name: "Show chart" }).click(); await shot(page, "performance");
+  await page.getByRole("button", { name: "7 days" }).click(); await page.waitForURL(/from=/); await expect(page.getByRole("cell", { name: "Nora" })).toBeVisible();
+});
+test("does not claim integrations it does not have, and accepts business data", async ({ request }) => {
+  await page.goto("/integrations"); await expect(page.locator("section", { hasText: "Slack" }).first().getByText("Not connected")).toBeVisible(); await shot(page, "integrations");
+  await page.getByRole("button", { name: "Create token" }).click(); const token = (await page.getByRole("dialog").locator("pre").first().innerText()).trim();
+  const r = await request.post("/api/ingest", { headers: { Authorization: `Bearer ${token}` }, data: { source: "e2e", metric: "revenue", value: 1250.5, unit: "EUR", date: new Date().toISOString().slice(0, 10) } }); expect(r.status()).toBe(200);
+  expect((await request.post("/api/ingest", { headers: { Authorization: `Bearer ${token}x` }, data: {} })).status()).toBe(401);
+  await page.goto("/performance"); await expect(page.getByText("revenue, EUR").first()).toBeVisible();
+});
+test("creates a recurring task and changes the policy", async () => {
+  await page.goto("/tasks"); await page.getByRole("button", { name: "Add schedule" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Weekly report"); await d.getByLabel("Repeat").selectOption({ label: "Every Monday" }); await d.getByRole("button", { name: "Add schedule" }).click(); await expect(page.getByText(/Every Monday at 09:00/)).toBeVisible(); await shot(page, "tasks");
+  await page.goto("/settings"); await page.getByLabel("Tasks running at once").fill("6"); await page.getByRole("button", { name: "Save policy" }).click(); await expect(page.getByText("Policy saved")).toBeVisible(); await page.reload(); await expect(page.getByLabel("Tasks running at once")).toHaveValue("6");
+  await page.getByLabel("Email to invite").fill(`colleague-${Date.now()}@example.com`); await page.getByRole("button", { name: "Invite" }).click(); await expect(page.getByText(/has not joined yet/)).toBeVisible(); await shot(page, "settings");
+});
+test("pauses everything, holds work, and resumes", async () => {
+  await page.goto("/"); await page.getByRole("button", { name: "Pause all agents" }).click(); await page.getByLabel("Reason (optional)").fill("Drill"); await page.getByRole("dialog").getByRole("button", { name: "Pause all agents" }).click(); await expect(page.getByText("All agents are paused: Drill")).toBeVisible(); await expect(page.getByRole("link", { name: /^Active 0/ })).toBeVisible();
+  await page.getByRole("button", { name: "New task" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Held while paused"); await d.getByLabel("Assign to").selectOption({ label: "Nora, Senior Finance Analyst" }); await d.getByRole("button", { name: "Create task" }).click(); await page.waitForURL(/tasks\/[0-9a-f-]{36}/); await page.waitForTimeout(3000); await expect(page.locator("header").getByText("Assigned", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Resume agents" }).click(); await expect(page.locator("header").getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+});
+test("keeps everything after signing out and in", async () => {
+  await page.goto("/"); await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible(); await shot(page, "home"); await page.getByRole("button", { name: "Sign out" }).click(); await page.waitForURL("**/login"); await page.goto("/agents"); await page.waitForURL(/login/); await page.getByLabel("Email").fill(email); await page.getByLabel("Password").fill("correct-horse-9"); await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: "Nora" }).first()).toBeVisible();
+});

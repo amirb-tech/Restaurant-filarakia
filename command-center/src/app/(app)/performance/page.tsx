@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { DataTable, TimeChart } from "@/components/charts";
+import { DateRange } from "@/components/date-range";
+import { Empty, PageHead, Panel, PanelHead } from "@/components/ui/core";
+import { requireSession } from "@/lib/auth";
+import { asUser } from "@/lib/db";
+import { duration, num, usd } from "@/lib/format";
+export const metadata = { title: "Performance" };
+const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), valid = (x?: string) => (x && /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x)) ? x : undefined);
+const rate = (a: number, b: number) => (a + b ? `${Math.round((100 * a) / (a + b))}%` : "None yet");
+export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
+  const s = await requireSession(), p = await searchParams, org = s.org.id; let to = valid(p.to) ?? day(0), from = valid(p.from) ?? day(29);
+  if (from > to) [from, to] = [to, from];
+  if (Date.parse(to) - Date.parse(from) > 366 * 864e5) from = new Date(Date.parse(to) - 366 * 864e5).toISOString().slice(0, 10);
+  const d = await asUser(s.user.id, async (q) => ({
+    days: [...await q`select g::date::text as day, coalesce(sum(m.tasks_completed),0)::int as completed, coalesce(sum(m.tasks_failed),0)::int as failed, coalesce(sum(m.cost_usd),0)::float as cost, (sum(m.avg_execution_ms * m.executions) / nullif(sum(m.executions),0))::float as avg from generate_series(${from}::date, ${to}::date, '1 day') g left join performance_metrics m on m.organization_id = ${org} and m.day = g::date group by g order by g`],
+    agents: [...await q`select a.id, a.name, d.name as department, sum(m.tasks_completed)::int as done, sum(m.tasks_failed)::int as failed, (sum(m.avg_execution_ms * m.executions) / nullif(sum(m.executions),0))::float as avg, sum(m.cost_usd)::float as cost, sum(m.input_tokens + m.output_tokens)::float as tokens, (select open_tasks from agent_live l where l.agent_id = a.id) as open from performance_metrics m join agents a on a.id = m.agent_id left join departments d on d.id = a.department_id where m.organization_id = ${org} and m.day between ${from} and ${to} group by a.id, d.name order by done desc, cost desc`],
+    depts: [...await q`select d.name, coalesce(sum(m.tasks_completed),0)::int as done, coalesce(sum(m.tasks_failed),0)::int as failed, coalesce(sum(m.cost_usd),0)::float as cost, (sum(m.avg_execution_ms * m.executions) / nullif(sum(m.executions),0))::float as avg from departments d left join agents a on a.department_id = d.id left join performance_metrics m on m.agent_id = a.id and m.day between ${from} and ${to} where d.organization_id = ${org} group by d.id order by done desc, d.name`],
+    biz: [...await q`select source, metric, unit, period_date::text as day, value::float from business_metrics where organization_id = ${org} and period_date between ${from} and ${to} order by source, metric, unit, period_date`],
+  }));
+  const sum = (k: string) => d.days.reduce((a, r) => a + r[k], 0), done = sum("completed"), failed = sum("failed"), cost = sum("cost"), w = d.agents.filter((a) => a.avg), any = done + failed + cost > 0;
+  const figures = new Map<string, { title: string; rows: { day: string; value: number }[] }>();
+  for (const b of d.biz) { const k = JSON.stringify([b.source, b.metric, b.unit]); if (!figures.has(k)) figures.set(k, { title: `${b.metric}${b.unit && `, ${b.unit}`}`, rows: [] }); figures.get(k)!.rows.push({ day: b.day, value: b.value }); }
+  return <><PageHead title="Performance" note="Counted from recorded tasks and model usage. Days are in UTC."><DateRange from={from} to={to} /></PageHead>
+    <Panel className="mb-5 grid grid-cols-2 gap-px overflow-hidden bg-line max-md:[&>:last-child]:col-span-2 md:grid-cols-5">{[["Completed", num(done)], ["Failed", num(failed)], ["Success rate", rate(done, failed)], ["AI cost", usd(cost)], ["Cost per completed task", done ? usd(cost / done) : "None yet"]].map(([l, v]) => <div key={l} className="bg-surface px-4 py-3.5"><p className="text-[13px] text-muted">{l}</p><p className="mt-1 text-xl font-semibold">{v}</p></div>)}</Panel>
+    {any ? <><div className="grid gap-5 lg:grid-cols-2"><Panel className="lg:col-span-2"><PanelHead title="Tasks finished per day" /><TimeChart data={d.days} label="Tasks completed and failed per day" series={[{ key: "completed", label: "Completed", color: "#338ced" }, { key: "failed", label: "Failed", color: "#dc3c3d" }]} /></Panel>
+        <Panel><PanelHead title="AI cost per day" /><TimeChart data={d.days} fmt="usd" label="AI cost per day" series={[{ key: "cost", label: "Cost", color: "#338ced" }]} /></Panel><Panel><PanelHead title="Average task time" note="Days without finished work are left out" /><TimeChart data={d.days} fmt="ms" kind="line" label="Average task time per day" series={[{ key: "avg", label: "Average time", color: "#338ced" }]} /></Panel></div>
+      <Panel className="mt-5"><PanelHead title="Agents" /><DataTable head={["Agent", "Department", "Completed", "Failed", "Success", "Average time", "Tokens", "Cost", "Cost per task", "Open now"]} rows={d.agents.map((a) => [<Link key="n" href={`/agents/${a.id}`} className="font-medium hover:text-accent">{a.name}</Link>, a.department ?? "None", a.done, a.failed, rate(a.done, a.failed), w.includes(a) ? duration(a.avg) : "None", num(a.tokens), usd(a.cost), a.done ? usd(a.cost / a.done) : "None", a.open])} /></Panel>
+      <Panel className="mt-5"><PanelHead title="Departments" /><DataTable head={["Department", "Completed", "Failed", "Success", "Average time", "Cost"]} rows={d.depts.map((x) => [x.name, x.done, x.failed, rate(x.done, x.failed), x.avg ? duration(x.avg) : "None", usd(x.cost)])} /></Panel></>
+      : <Panel><Empty title="No results in this period">Figures appear once agents finish tasks.</Empty></Panel>}
+    <section className="mt-8"><h2 className="mb-3 text-lg font-semibold">Business figures</h2>{figures.size ? <div className="grid gap-5 lg:grid-cols-2">{[...figures].map(([k, f]) => <Panel key={k}><PanelHead title={f.title} note={`From ${JSON.parse(k)[0]}`} /><TimeChart data={f.rows} fmt="raw" kind="line" label={f.title} series={[{ key: "value", label: f.title, color: "#00a888" }]} /></Panel>)}</div> : <Panel><Empty title="No business data in this period">Revenue and other business figures come only from your own systems. <Link href="/integrations" className="text-accent">Connect a feed</Link> to show them.</Empty></Panel>}</section></>;
+}

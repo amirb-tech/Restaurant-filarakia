@@ -1,0 +1,34 @@
+@import "tailwindcss";
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-bg: #08090b; --color-surface: #0f1114; --color-raised: #16191d; --color-hover: #1c2025;
+  --color-line: #22262c; --color-line-strong: #343a42;
+  --color-ink: #eef0f2; --color-muted: #a3abb4; --color-faint: #7f8892;
+  --color-accent: #22d3ee; --color-accent-ink: #04222a; --color-accent-soft: #0c2a31;
+  --color-good: #34c759; --color-warn: #fbb315; --color-bad: #f0605f; --color-violet: #a99bf5;
+  --radius-sm: 5px; --radius-md: 7px; --radius-lg: 10px;
+  --animate-in: in .16s cubic-bezier(.2,.8,.2,1); --animate-live: live 2s ease-in-out infinite;
+  @keyframes in { from { opacity: 0; transform: translateY(4px) } }
+  @keyframes live { 50% { opacity: .35 } }
+}
+@layer base {
+  * { border-color: var(--color-line); }
+  html { color-scheme: dark; background: var(--color-bg); }
+  body { @apply bg-bg text-ink font-sans text-sm antialiased; font-feature-settings: "tnum"; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  ::selection { background: var(--color-accent); color: var(--color-accent-ink); }
+  button:not(:disabled), [role=button], select, summary { cursor: pointer; }
+  h1, h2, h3 { text-wrap: balance; letter-spacing: -.01em; }
+  ::-webkit-scrollbar { width: 10px; height: 10px } ::-webkit-scrollbar-thumb { background: var(--color-line-strong); border: 3px solid var(--color-bg); border-radius: 9px }
+}
+@layer components {
+  .field { @apply w-full rounded-md border border-line-strong bg-bg px-3 py-2 text-ink placeholder:text-faint transition-colors hover:border-faint focus:border-accent focus:outline-none disabled:opacity-50; }
+  .prose-md { @apply max-w-[72ch] leading-relaxed break-words; }
+  .prose-md > * + * { margin-top: .75em } .prose-md :is(h1,h2,h3,h4) { @apply font-semibold text-ink; margin-top: 1.3em; font-size: 1.05em }
+  .prose-md > :first-child { margin-top: 0 } .prose-md h1 { font-size: 1.25em } .prose-md ul { list-style: disc; padding-left: 1.3em } .prose-md ol { list-style: decimal; padding-left: 1.4em } .prose-md li + li { margin-top: .25em }
+  .prose-md a { @apply text-accent underline underline-offset-2 } .prose-md code { @apply font-mono text-[.88em] bg-raised rounded-sm px-1 py-px } .prose-md pre { @apply bg-bg border rounded-md p-3 overflow-x-auto } .prose-md pre code { background: none; padding: 0 }
+  .prose-md table { display: block; overflow-x: auto; border-collapse: collapse } .prose-md :is(th,td) { @apply border px-2.5 py-1.5 text-left } .prose-md blockquote { @apply text-muted border-l pl-3 }
+}
+.react-flow { --xy-background-color: transparent; --xy-edge-stroke: #3a424b; --xy-edge-stroke-selected: var(--color-accent); --xy-controls-button-background-color: var(--color-raised); --xy-controls-button-background-color-hover: var(--color-hover); --xy-controls-button-color: var(--color-ink); --xy-controls-button-border-color: var(--color-line); --xy-handle-background-color: #5b6570; --xy-handle-border-color: var(--color-surface); --xy-attribution-background-color: transparent; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }

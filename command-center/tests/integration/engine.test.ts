@@ -2,7 +2,6 @@ import http from "node:http";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { saveIntegration } from "@/lib/integrations/store";
-import { afterCancel } from "@/lib/engine/approvals";
 import { claimTask, drain } from "@/lib/engine/tick";
 import { runTask } from "@/lib/engine/run-task";
 import { hasResults, lastText, text, use, type MockReply, type MockRequest } from "../mock-anthropic";
@@ -219,9 +218,17 @@ describe("control", () => {
   it("cancelling stops a running task and keeps it cancelled", async () => {
     const { org } = await makeOrg(); const a = await makeAgent(org, "Ann"); const t = await makeTask(org, a, "Cancel me");
     script = () => ({ ...text("slow"), delayMs: 4000 }); const run = runTask((await claimTask(org))!); await new Promise((r) => setTimeout(r, 300));
-    await db()`update tasks set status = 'cancelled' where id = ${t}`; await afterCancel(t); await run;
+    await db()`update tasks set status = 'cancelled' where id = ${t}`; await run;
     expect(await getTask(t)).toMatchObject({ status: "cancelled", result: null });
     expect((await db()`select error_kind from task_executions where task_id = ${t}`)[0].error_kind).toBe("cancelled");
+  });
+  it("a retry right after a cancel starts a clean run that the old worker cannot touch", async () => {
+    const { org } = await makeOrg(); const a = await makeAgent(org, "Ann"); const t = await makeTask(org, a, "Again");
+    script = () => ({ ...text("old"), delayMs: 1200 }); const old = runTask((await claimTask(org))!); await new Promise((r) => setTimeout(r, 200));
+    await db()`update tasks set status = 'cancelled' where id = ${t}`; await db()`update tasks set status = 'assigned', attempts = 0 where id = ${t}`;
+    script = () => text("new"); await go(org); await old;
+    expect(await getTask(t)).toMatchObject({ status: "completed", result: "new" });
+    expect((await db()`select status, error_kind from task_executions where task_id = ${t} order by started_at`).map((x) => [x.status, x.error_kind])).toEqual([["failed", "cancelled"], ["completed", null]]);
   });
   it("agent_live says working only while a lease is alive", async () => {
     const { org } = await makeOrg(); const a = await makeAgent(org, "Ann"); await makeTask(org, a, "Job"); await claimTask(org);

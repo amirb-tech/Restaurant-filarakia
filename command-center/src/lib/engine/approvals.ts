@@ -47,10 +47,3 @@ export async function afterDecision(approvalId: string): Promise<void> {
   await sql`update approvals set execution_result = ${text.slice(0, 5000)} where id = ${a.id}`;
   await say(r.kind === "done" && r.isError ? `${label} was approved but did not work: ${text.slice(0, 1000)}` : `${label}: done. ${text.slice(0, 1000)}`);
 }
-
-/** Cleans up what a cancelled task leaves behind when no worker is holding it. */
-export async function afterCancel(taskId: string) {
-  const sql = db();
-  await sql`update task_executions set status = 'failed', error = 'Cancelled', error_kind = 'cancelled', finished_at = now(), state = null where task_id = ${taskId} and status in ('suspended','interrupted')`;
-  await sql`update approvals set status = 'expired' where task_id = ${taskId} and status = 'pending'`;
-}

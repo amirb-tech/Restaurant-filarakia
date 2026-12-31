@@ -1,4 +1,5 @@
 import { db } from "../db";
+import { env } from "../env";
 import { notify } from "../activity";
 import { getProvider } from "../llm";
 import { google, googleConfigured } from "../integrations/google";
@@ -7,11 +8,12 @@ import { loadIntegration, markIntegration } from "../integrations/store";
 import { spend } from "./metered";
 
 type Status = "healthy" | "degraded" | "down" | "not_configured";
-export const WORKER_STALE_SECONDS = 60;
+/** A worker process beats every few seconds; in cron mode the tick arrives once a minute, so a late one is tolerated. */
+const staleAfter = () => (env().WORKER_MODE === "cron" ? 180 : 60);
 
 export async function workerState() {
   const [w] = await db()`select max(last_seen_at) as seen, extract(epoch from now() - max(last_seen_at))::float as age from worker_heartbeats`;
-  return { seen: (w.seen as Date | null) ?? null, alive: w.age !== null && w.age < WORKER_STALE_SECONDS };
+  return { seen: (w.seen as Date | null) ?? null, alive: w.age !== null && w.age < staleAfter() };
 }
 
 export async function runHealthChecks(orgId: string): Promise<void> {

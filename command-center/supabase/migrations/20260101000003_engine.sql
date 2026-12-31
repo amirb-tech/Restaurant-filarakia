@@ -49,13 +49,26 @@ begin
               when o.paused_at is not null then 'paused'
               when a.status is distinct from 'active' then 'paused'
               else 'ok' end into s
-    from public.tasks k join public.organizations o on o.id = k.organization_id left join public.agents a on a.id = k.assignee_agent_id where k.id = p_task;
+    from public.tasks k join public.organizations o on o.id = k.organization_id left join public.agents a on a.id = k.assignee_agent_id where k.id = p_task
+    for no key update of k; -- the status cannot change between this check and the update below
   if s = 'ok' then
     update public.tasks set locked_until = now() + make_interval(secs => lease_seconds) where id = p_task and lock_token = p_token and status = 'running';
     if not found then return 'lost'; end if;
   end if;
   return coalesce(s, 'lost');
 end $$;
+
+-- Cancelling closes the run and its open approvals in the same transaction, so a quick retry always starts a clean run
+-- and the worker that still holds the old one finds nothing left to write to.
+create or replace function private.close_cancelled_task() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.task_executions set status = 'failed', error = 'Cancelled', error_kind = 'cancelled', finished_at = now(), state = null
+    where task_id = new.id and status in ('running','suspended','interrupted');
+  update public.approvals set status = 'expired' where task_id = new.id and status = 'pending';
+  return new;
+end $$;
+create trigger close_cancelled_task after update of status on public.tasks for each row
+  when (new.status = 'cancelled' and old.status <> 'cancelled') execute function private.close_cancelled_task();
 
 create or replace function public.claim_routing(lease_seconds int, only_org uuid default null) returns uuid
 language sql security definer set search_path = '' as $$

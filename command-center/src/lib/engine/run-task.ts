@@ -131,7 +131,7 @@ export async function runTask(claim: { task_id: string; execution_id: string; to
     if (e instanceof Stop) {
       if (e.why === "lost") return; // another worker owns it now
       if (e.why === "cancelled") {
-        await sql`update task_executions set status = 'failed', error = 'Cancelled', error_kind = 'cancelled', finished_at = now(), state = null, active_ms = ${activeMs()} where id = ${ex.id} and status = 'running'`;
+        await sql`update task_executions set active_ms = ${activeMs()} where id = ${ex.id} and error_kind = 'cancelled'`; // the database closed the run itself
         return;
       }
       await release("interrupted", null, 0);

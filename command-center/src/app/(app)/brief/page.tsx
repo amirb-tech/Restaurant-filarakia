@@ -1,0 +1,39 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { DateTime, Health, StatusBadge } from "@/components/bits";
+import { Generate, ReadAloud, Schedule } from "@/components/brief";
+import { DataTable } from "@/components/charts";
+import { Badge, Empty, PageHead, Panel, PanelHead } from "@/components/ui/core";
+import { cn } from "@/lib/cn";
+import { atLeast, requireSession } from "@/lib/auth";
+import { asUser } from "@/lib/db";
+import { briefingText, type BriefingData, type Narrative } from "@/lib/engine/briefing";
+import { num, usd } from "@/lib/format";
+import { parseDailyCron } from "@/lib/schedule";
+import type { TaskStatus } from "@/lib/types";
+export const metadata = { title: "Morning Brief" };
+type Report = { id: string; period_start: Date; period_end: Date; data: BriefingData & { note?: string }; narrative: Narrative | null; trigger: string; deliveries: { channel: string; to?: string; ok: boolean; error?: string }[]; created_at: Date };
+export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
+  const s = await requireSession(), org = s.org.id, id = (await searchParams).id, want = id && /^[0-9a-f-]{36}$/.test(id) ? id : null;
+  const d = await asUser(s.user.id, async (q) => ({ list: [...await q<{ id: string; created_at: Date; headline: string | null }[]>`select id, created_at, narrative->>'headline' as headline from briefing_reports where organization_id = ${org} order by created_at desc limit 30`],
+    r: (await q<Report[]>`select * from briefing_reports where organization_id = ${org} ${want ? q`and id = ${want}` : q``} order by created_at desc limit 1`)[0], job: (await q`select * from scheduled_jobs where organization_id = ${org} and kind = 'briefing'`)[0], on: (await q`select provider from integrations where organization_id = ${org} and status = 'connected'`).map((x) => x.provider as string) }));
+  const can = atLeast(s.role, "operator"), r = d.r, x = r?.data, n = r?.narrative, job = d.job;
+  const head = <PageHead title="Morning Brief" note={job?.enabled ? `Prepared at ${parseDailyCron(job.cron).time}, ${job.timezone}` : "Automatic briefs are off"}>{r && <ReadAloud text={briefingText(s.org.name, x, n)} />}{atLeast(s.role, "admin") && job && <Schedule value={{ enabled: job.enabled, ...parseDailyCron(job.cron), timezone: job.timezone, deliver: job.payload.deliver ?? [] }} connected={d.on} zones={Intl.supportedValuesOf("timeZone")} />}{can && <Generate primary={!r} />}</PageHead>;
+  if (!r) return <>{head}<Panel><Empty title="No brief yet">The brief summarizes the last 24 hours: what was finished, what failed, what waits for you and what to do next.</Empty></Panel></>;
+  return <>{head}<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_17rem]"><article className="min-w-0 space-y-6">
+    <header><p className="text-[13px] text-muted"><DateTime at={r.period_start} /> to <DateTime at={r.period_end} /></p>{n ? <><h2 className="mt-2 max-w-[34ch] text-2xl leading-snug font-semibold tracking-tight">{n.headline}</h2><p className="mt-3 max-w-[68ch] text-base leading-relaxed text-muted">{n.summary}</p></> : <p className="mt-2 max-w-[68ch] text-muted">This brief has measured data only. {x.note}</p>}</header>
+    <Panel className="grid grid-cols-2 gap-px overflow-hidden bg-line max-sm:[&>:last-child]:col-span-2 sm:grid-cols-5">{[["Completed", x.completed.length], ["Failed", x.failed.length], ["Outstanding", x.outstanding.length], ["Waiting for you", x.approvals.length], ["AI spend", usd(x.ai_spend_usd)]].map(([l, v]) => <div key={l} className="bg-surface px-4 py-3"><p className="text-[13px] text-muted">{l}</p><p className="mt-0.5 text-xl font-semibold">{v}</p></div>)}</Panel>
+    {n && <div className="grid gap-5 md:grid-cols-2"><Points title="Today's priorities" items={n.priorities} ordered /><Points title="Recommended actions" items={n.recommendations.map((y) => <><b className="font-medium">{y.action}</b><span className="block text-muted">{y.why}</span></>)} /><Points title="Important developments" items={n.developments} /><Points title="Problems" items={n.problems} /></div>}
+    {x.issues.length > 0 && <Panel><PanelHead title="Needs attention" /><ul className="divide-y">{x.issues.map((i, k) => <li key={k}><Link href={i.link} className="block px-4 py-2.5 hover:bg-hover"><span className="font-medium">{i.title}</span><span className="block text-[13px] text-muted">{i.detail}</span></Link></li>)}</ul></Panel>}
+    <Panel><PanelHead title="Completed" />{x.completed.length ? <Tasks rows={x.completed.map((t) => ({ ...t, note: t.agent }))} /> : <None>Nothing was completed in this period.</None>}</Panel>
+    {x.failed.length > 0 && <Panel><PanelHead title="Failed" /><Tasks rows={x.failed.map((t) => ({ ...t, note: [t.agent, t.error].filter(Boolean).join(": ") }))} /></Panel>}
+    <Panel><PanelHead title="Outstanding" />{x.outstanding.length ? <Tasks rows={x.outstanding.map((t) => ({ ...t, note: t.agent ?? "Unassigned" }))} /> : <None>No open work.</None>}</Panel>
+    <Panel><PanelHead title="Business figures" />{x.business.length ? <DataTable head={["Figure", "Value", "Source", "Date"]} rows={x.business.map((b) => [b.metric, `${num(b.value)} ${b.unit}`, b.source, b.period_date])} /> : <None>No business data is connected. <Link href="/integrations" className="text-accent">Connect a feed</Link> to see revenue and other figures here.</None>}</Panel>
+    <div className="grid gap-5 md:grid-cols-2"><Panel><PanelHead title="Agent performance" />{x.agents.length ? <DataTable head={["Agent", "Done", "Failed", "Cost"]} rows={x.agents.map((a) => [a.name, a.completed, a.failed, usd(a.cost_usd)])} /> : <None>No agent finished work in this period.</None>}</Panel>
+      <Panel><PanelHead title="System health" />{x.health.paused && <p className="border-b px-4 py-2.5 text-warn">All agents were paused.</p>}{x.health.components.length ? <ul className="divide-y">{x.health.components.map((c) => <li key={c.component} className="flex justify-between px-4 py-2.5 capitalize">{c.component}<Health status={c.status} /></li>)}</ul> : <None>No checks had run yet.</None>}</Panel></div>
+    {r.deliveries.length > 0 && <p className="flex flex-wrap gap-2 text-[13px] text-muted">Sent: {r.deliveries.map((y, i) => <Badge key={i} tone={y.ok ? "good" : "bad"}>{y.channel}{y.ok ? "" : ` failed: ${y.error}`}</Badge>)}</p>}
+  </article><aside><h2 className="mb-2 font-semibold">Earlier briefs</h2><ul className="space-y-1">{d.list.map((b) => <li key={b.id}><Link href={`/brief?id=${b.id}`} aria-current={b.id === r.id ? "page" : undefined} className={cn("block rounded-md px-3 py-2 hover:bg-hover", b.id === r.id && "bg-raised")}><DateTime at={b.created_at} className="block text-[13px] text-muted" /><span className="line-clamp-2">{b.headline ?? "Measured data only"}</span></Link></li>)}</ul></aside></div></>;
+}
+const None = ({ children }: { children: ReactNode }) => <p className="px-4 py-4 text-muted">{children}</p>;
+function Points({ title, items, ordered }: { title: string; items: ReactNode[]; ordered?: boolean }) { if (!items.length) return null; const C = ordered ? "ol" : "ul"; return <Panel className="p-4"><h3 className="mb-2 font-semibold">{title}</h3><C className={cn("space-y-2 pl-5", ordered ? "list-decimal" : "list-disc")}>{items.map((x, i) => <li key={i}>{x}</li>)}</C></Panel>; }
+const Tasks = ({ rows }: { rows: { id: string; title: string; note?: string | null; status?: string }[] }) => <ul className="divide-y">{rows.map((t) => <li key={t.id}><Link href={`/tasks/${t.id}`} className="flex items-center gap-4 px-4 py-2.5 hover:bg-hover"><span className="min-w-0 flex-1"><span className="block truncate font-medium">{t.title}</span>{t.note && <span className="block truncate text-[13px] text-muted">{t.note}</span>}</span>{t.status && <StatusBadge status={t.status as TaskStatus} />}</Link></li>)}</ul>;
