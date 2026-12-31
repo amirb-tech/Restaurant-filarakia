@@ -2,6 +2,8 @@ export type OrgRole = "owner" | "admin" | "operator" | "viewer";
 export type TaskStatus = "pending" | "assigned" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
 export type Priority = "low" | "normal" | "high" | "urgent";
 export type LiveState = "working" | "waiting_approval" | "idle" | "paused" | "disabled";
+export type Provider = "anthropic" | "openai" | "xai";
+export const PROVIDERS: Record<Provider, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI (Grok)" };
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface Organization {
@@ -13,7 +15,7 @@ export interface Agent {
   id: string; organization_id: string; kind: "worker" | "brain"; name: string; avatar_url: string | null; job_title: string;
   department_id: string | null; description: string; personality: string; communication_style: string;
   responsibilities: string[]; objectives: string[]; system_instructions: string; decision_rules: string;
-  creativity: number; analytical: number; risk_tolerance: number; provider: "anthropic" | "openai"; model: string; effort: Effort;
+  creativity: number; analytical: number; risk_tolerance: number; provider: Provider; model: string; effort: Effort;
   memory_enabled: boolean; auto_memory: boolean; memory_limit: number; autonomy_level: 1 | 2 | 3 | 4;
   max_iterations: number; timeout_seconds: number; daily_spend_limit_usd: number; max_external_actions_per_hour: number;
   status: "active" | "paused" | "disabled"; created_at: Date;

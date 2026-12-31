@@ -42,7 +42,7 @@ export async function decideAs(user: string, approval: string, yes: boolean, not
 }
 export async function useMock(respond: Responder) {
   const m = await startMock(respond);
-  process.env.ANTHROPIC_BASE_URL = m.url;
+  process.env.ANTHROPIC_BASE_URL = process.env.XAI_BASE_URL = m.url;
   afterAll(async () => { m.close(); await db().end(); });
   return m;
 }

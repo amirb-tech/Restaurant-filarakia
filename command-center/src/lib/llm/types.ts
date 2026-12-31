@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Effort } from "../types";
+import type { Effort, Provider } from "../types";
 
 /** The engine speaks Anthropic's message format. Other providers translate to and from it. */
 export type Msg = Anthropic.Beta.BetaMessageParam;
@@ -10,13 +10,13 @@ export interface LlmRequest {
   model: string; system: string; messages: Msg[]; tools?: ToolSpec[]; serverTools?: ("web_search" | "web_fetch")[];
   effort?: Effort; maxTokens?: number; jsonSchema?: Record<string, unknown>; container?: string; signal?: AbortSignal; onText?: (delta: string) => void;
 }
-export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number; webSearches: number }
+export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number; webSearches: number; /** The exact charge, when the provider reports it. */ usd?: number }
 export interface LlmResponse {
   content: Block[]; stop: "end" | "tool_use" | "pause" | "max_tokens" | "refusal" | "invalid"; stopDetail?: string;
   model: string; usage: Usage; container?: string;
 }
 export interface LlmProvider {
-  id: "anthropic" | "openai";
+  id: Provider;
   run(req: LlmRequest): Promise<LlmResponse>;
   /** Cheap authenticated call that proves the credentials and the model work. */
   check(model?: string): Promise<{ detail: string }>;

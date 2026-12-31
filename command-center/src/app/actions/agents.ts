@@ -13,7 +13,7 @@ const AgentInput = z.object({
   id: uuid.optional(), name: z.string().trim().min(1, "Give the agent a name").max(80), avatar_url: z.string().max(500).nullable(), job_title: z.string().trim().max(120), department_id: uuid.nullable(), manager_id: uuid.nullable(),
   description: z.string().max(2000), personality: z.string().max(2000), communication_style: z.string().max(1000), responsibilities: lines, objectives: lines, capabilities: lines,
   system_instructions: z.string().max(20_000), decision_rules: z.string().max(10_000), creativity: pct, analytical: pct, risk_tolerance: pct,
-  provider: z.enum(["anthropic", "openai"]), model: z.string().trim().min(1).max(120), effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
+  provider: z.enum(["anthropic", "openai", "xai"]), model: z.string().trim().min(1).max(120), effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
   memory_enabled: z.boolean(), auto_memory: z.boolean(), memory_limit: pct, autonomy_level: z.coerce.number().int().min(1).max(4),
   max_iterations: z.coerce.number().int().min(1).max(50), timeout_seconds: z.coerce.number().int().min(30).max(3600), daily_spend_limit_usd: z.coerce.number().min(0).max(100_000), max_external_actions_per_hour: z.coerce.number().int().min(0).max(1000),
   tools: z.array(z.object({ tool_key: z.string().max(60), mode: z.enum(["auto", "approval"]) })).max(100),

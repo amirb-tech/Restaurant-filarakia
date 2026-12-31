@@ -35,6 +35,31 @@ describe("task execution", () => {
     expect((await db()`select action from activity_logs where task_id = ${t} order by created_at`).map((x) => x.action)).toEqual(["task.started", "task.completed"]);
   });
 
+  it("runs an agent on Grok, with tools, web search and the cost xAI reports", async () => {
+    const { org } = await makeOrg(); const a = await makeAgent(org, "Gil", { tools: [["web_search", "auto"], ["web_fetch", "auto"]] });
+    await db()`update agents set provider = 'xai', model = 'grok-4.7', effort = 'max' where id = ${a}`;
+    const t = await makeTask(org, a, "Look around"), from = mock.requests.length;
+    await go(org);
+    expect(await getTask(t)).toMatchObject({ status: "assigned", attention: "xAI (Grok) is not connected. Connect it in Integrations." });
+    expect(mock.requests.length).toBe(from);
+    await saveIntegration(org, "xai", { status: "connected", secrets: { api_key: "xai-test" } });
+    await db()`update tasks set run_after = now() where id = ${t}`;
+    script = (r) => (hasResults(r) ? text("Done with Grok.") : use("search_memory", { query: "anything" }));
+    await go(org);
+    expect(await getTask(t)).toMatchObject({ status: "completed", result: "Done with Grok." });
+    const [first, second] = mock.requests.slice(from) as any[];
+    expect(first).toMatchObject({ model: "grok-4.7", store: false, reasoning: { effort: "xhigh" } });
+    expect(first.tools.filter((x: any) => x.type !== "function")).toEqual([{ type: "web_search" }]);
+    expect(second.input.slice(2).map((i: any) => i.type)).toEqual(["reasoning", "web_search_call", "function_call", "function_call_output"]);
+    expect(second.input[2].encrypted_content).toMatch(/^secret-/);
+    expect(second.input[5].call_id).toBe(second.input[4].call_id);
+    const u = await db()`select provider, input_tokens, cache_read_tokens, output_tokens, web_searches, cost_usd from usage_events where agent_id = ${a} and not is_error`;
+    expect(u.length).toBe(2);
+    expect(u[0]).toMatchObject({ provider: "xai", input_tokens: 600, cache_read_tokens: 400, output_tokens: 200, web_searches: 1 });
+    expect(Number(u[0].cost_usd)).toBeCloseTo(0.005, 6);
+    expect((await db()`select s.output from execution_steps s join task_executions e on e.id = s.execution_id where e.task_id = ${t} and s.tool_key = 'web_search'`)[0].output).toBe("Run by xAI (Grok)");
+  });
+
   it("never gives one task to two workers", async () => {
     const { org } = await makeOrg(); const a = await makeAgent(org, "Ann"), b = await makeAgent(org, "Bob");
     await makeTask(org, a, "Alpha"); await makeTask(org, a, "Something else entirely"); await makeTask(org, b, "Gamma");

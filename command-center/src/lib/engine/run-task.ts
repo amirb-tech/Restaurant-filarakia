@@ -4,7 +4,7 @@ import { LlmError, textOf, type Block, type Msg, type ToolSpec } from "../llm";
 import { availableTools, callTool, requestApproval } from "../tools/gateway";
 import { toolMeta } from "../tools/catalog";
 import type { ToolContext } from "../tools/handlers";
-import type { Agent, Organization, Task } from "../types";
+import { PROVIDERS, type Agent, type Organization, type Task } from "../types";
 import { BudgetError, meteredCall, NotConfiguredError } from "./metered";
 import { buildSystemPrompt, buildTaskMessage } from "./prompt";
 
@@ -84,7 +84,7 @@ export async function runTask(claim: { task_id: string; execution_id: string; to
         await s`update task_executions set input_tokens = input_tokens + ${r.usage.input + r.usage.cacheRead + r.usage.cacheWrite}, output_tokens = output_tokens + ${r.usage.output}, cost_usd = cost_usd + ${r.costUsd}, model = ${r.model} where id = ${ex.id}`;
         const text = textOf(r.content);
         if (text) await s`insert into execution_steps (organization_id, execution_id, kind, output) values (${org.id}, ${ex.id}, 'message', ${text.slice(0, 50_000)})`;
-        for (const b of r.content) if (b.type === "server_tool_use") await s`insert into execution_steps (organization_id, execution_id, kind, tool_key, input, output) values (${org.id}, ${ex.id}, 'tool', ${b.name}, ${s.json(b.input as Json)}, 'Run by Anthropic')`;
+        for (const b of r.content) if (b.type === "server_tool_use") await s`insert into execution_steps (organization_id, execution_id, kind, tool_key, input, output) values (${org.id}, ${ex.id}, 'tool', ${b.name}, ${s.json(b.input as Json)}, ${`Run by ${PROVIDERS[state!.provider]}`})`;
       });
 
       if (r.stop === "refusal") throw new TaskError(`The model declined this task${r.stopDetail ? ` (${r.stopDetail})` : ""}`, "refusal", false);

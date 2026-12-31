@@ -3,7 +3,8 @@ import { decrypt, encrypt, sign, verify } from "@/lib/crypto";
 import { buildMime } from "@/lib/integrations/google";
 import { hostAllowed, isPrivateAddress, safeFetch } from "@/lib/integrations/safe-fetch";
 import { replayable } from "@/lib/llm/anthropic";
-import { anthropicCost } from "@/lib/llm/models";
+import { anthropicCost, xaiCost } from "@/lib/llm/models";
+import { fromXai, xaiEffort } from "@/lib/llm/xai";
 import { toOpenAi } from "@/lib/llm/openai";
 import { dailyCron, nextRun, parseDailyCron } from "@/lib/schedule";
 import { HANDLERS } from "@/lib/tools/handlers";
@@ -42,6 +43,17 @@ describe("models", () => {
   it("drops reasoning and tool calls from before a model fallback", () => {
     const c = [{ type: "thinking" }, { type: "text", text: "a" }, { type: "tool_use", id: "1" }, { type: "fallback" }, { type: "thinking" }, { type: "tool_use", id: "2" }] as any;
     expect(replayable(c).map((b) => b.type)).toEqual(["text", "fallback", "thinking", "tool_use"]);
+  });
+  it("reads replies from Grok", () => {
+    const usage = { input_tokens: 32, input_tokens_details: { cached_tokens: 8 }, output_tokens: 9, output_tokens_details: { reasoning_tokens: 110 }, total_tokens: 151 };
+    expect(fromXai({ status: "completed", output: [], usage }).usage).toMatchObject({ input: 24, cacheRead: 8, output: 119 });
+    expect(fromXai({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] }).stop).toBe("max_tokens");
+    expect(fromXai({ status: "completed", output: [{ type: "function_call", call_id: "c", name: "f", arguments: "{broken" }] })).toMatchObject({ stop: "tool_use", content: [{ input: { _unparseable: "{broken" } }] });
+  });
+  it("fits effort and price to the Grok model", () => {
+    expect([xaiEffort("grok-4.7", "max"), xaiEffort("grok-4.3", "xhigh"), xaiEffort("grok-4.3", "low"), xaiEffort("grok-4.7")]).toEqual(["xhigh", "medium", "low", "medium"]);
+    const u = { input: 100_000, output: 1000, cacheRead: 0, cacheWrite: 0, webSearches: 1 };
+    expect(xaiCost("grok-4.3", u)).toBeCloseTo(0.1325, 6); expect(xaiCost("grok-4.7", { ...u, input: 200_000 })).toBeCloseTo(0.817, 6); expect(xaiCost("grok-4.7", { ...u, usd: 0.5 })).toBe(0.5);
   });
   it("translates a transcript for OpenAI", () => expect(toOpenAi("s", [{ role: "user", content: "hi" }, { role: "assistant", content: [{ type: "tool_use", id: "c1", name: "f", input: { a: 1 } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "r", is_error: true }] }])).toEqual([
     { role: "system", content: "s" }, { role: "user", content: "hi" }, { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "f", arguments: '{"a":1}' } }] }, { role: "tool", tool_call_id: "c1", content: "ERROR: r" }]));

@@ -28,7 +28,7 @@ export async function availableTools(agent: Agent, org: Organization, chat: bool
     if (decide({ risk: m.risk, level: agent.autonomy_level, mode, core: m.core, alwaysApprove: m.alwaysApprove, minLevel: m.minLevel, orgRequiresApproval: org.external_always_requires_approval, taskRequiresApproval: false }).action === "deny") continue;
     if (m.key === "save_memory" && !(agent.memory_enabled && agent.auto_memory)) continue;
     if (chat && (m.key === "request_assistance" || m.key === "add_task_note")) continue;
-    if ((SERVER_SIDE as readonly string[]).includes(m.key)) { if (agent.provider === "anthropic") server.push(m.key as "web_search"); continue; }
+    if ((SERVER_SIDE as readonly string[]).includes(m.key)) { if (agent.provider === "anthropic" || (agent.provider === "xai" && m.key === "web_search")) server.push(m.key as "web_search"); continue; }
     if (m.integration && !live.has(m.integration)) continue;
     const h = HANDLERS[m.key];
     const { $schema: _s, ...schema } = z.toJSONSchema(h.input, { io: "input" }) as Record<string, unknown>;

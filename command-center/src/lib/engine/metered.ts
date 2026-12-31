@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { getProvider, LlmError, type LlmRequest, type LlmResponse } from "../llm";
-import type { Agent, Organization } from "../types";
+import { PROVIDERS, type Agent, type Organization } from "../types";
 
 export class BudgetError extends Error {}
 export class NotConfiguredError extends Error {}
@@ -27,7 +27,7 @@ export async function assertBudget(orgId: string, agentId: string) {
 /** The only way the app calls a model: checks the budget first and records what it cost afterwards, including failures. */
 export async function meteredCall(ctx: { org: Pick<Organization, "id">; agent: Pick<Agent, "id" | "provider" | "model" | "effort">; source: "task" | "chat" | "routing" | "briefing"; executionId?: string }, req: Omit<LlmRequest, "model"> & { model?: string }): Promise<LlmResponse & { costUsd: number }> {
   const provider = await getProvider(ctx.org.id, ctx.agent.provider);
-  if (!provider) throw new NotConfiguredError(`${ctx.agent.provider === "openai" ? "OpenAI" : "Anthropic"} is not connected`);
+  if (!provider) throw new NotConfiguredError(`${PROVIDERS[ctx.agent.provider]} is not connected`);
   await assertBudget(ctx.org.id, ctx.agent.id);
   const model = req.model ?? ctx.agent.model, t0 = Date.now();
   const save = (v: { model: string; i: number; o: number; cr: number; cw: number; ws: number; cost: number; err?: string }) => db()`

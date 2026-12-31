@@ -11,7 +11,7 @@ import { duration, num, usd } from "@/lib/format";
 import { liveAgents } from "@/lib/queries";
 import { env } from "@/lib/env";
 export const metadata = { title: "Health" };
-const NAME: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", slack: "Slack", whatsapp: "WhatsApp", database: "Database", worker: "Worker", "scheduled jobs": "Scheduled jobs" };
+const NAME: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI (Grok)", google: "Google", slack: "Slack", whatsapp: "WhatsApp", database: "Database", worker: "Worker", "scheduled jobs": "Scheduled jobs" };
 export default async function Page() {
   const s = await requireSession(), org = s.org.id;
   const [d, worker, values] = await Promise.all([asUser(s.user.id, async (q) => ({

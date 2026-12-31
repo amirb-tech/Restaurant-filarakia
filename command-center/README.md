@@ -35,12 +35,13 @@ In `.env.local`, set at least:
 | --- | --- | --- |
 | Anthropic | API key | Integrations, or `ANTHROPIC_API_KEY` for the whole server |
 | OpenAI | API key | Integrations |
+| Grok (xAI) | API key from console.x.ai | Integrations |
 | Gmail and Calendar | OAuth client with redirect `<APP_URL>/api/integrations/google/callback` and the Gmail and Calendar APIs enabled | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then sign in under Integrations |
 | Slack | Bot token with `chat:write` | Integrations |
 | WhatsApp | Cloud API access token and phone number ID | Integrations |
 | HTTP APIs | List of allowed hosts, optional auth header | Integrations |
 | n8n | Production webhook URL | Integrations |
-| Web search | Nothing extra. It comes with Anthropic | Granted per agent |
+| Web search | Nothing extra. It comes with Anthropic and xAI | Granted per agent |
 | Business data | A token you create in the app | Integrations, then `POST /api/ingest` |
 
 Google shows a warning to users of an unverified OAuth client. While the client is in testing mode, add yourself as a test user.
@@ -113,7 +114,7 @@ The tests use the local Supabase and an offline test model (`tests/mock-anthropi
 ## How it works
 
 ```
-Browser ── Next.js app ── Postgres (Supabase) ── worker ── Anthropic / OpenAI
+Browser ── Next.js app ── Postgres (Supabase) ── worker ── Anthropic / OpenAI / xAI
               │                                    └────── Gmail, Slack, n8n, your APIs
               └── chat with an agent runs here, streamed
 ```

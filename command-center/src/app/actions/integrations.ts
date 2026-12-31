@@ -6,6 +6,7 @@ import { encrypt } from "@/lib/crypto";
 import { asUser, db } from "@/lib/db";
 import { anthropicProvider } from "@/lib/llm/anthropic";
 import { openAiProvider } from "@/lib/llm/openai";
+import { xaiProvider } from "@/lib/llm/xai";
 import { env } from "@/lib/env";
 import { integrationDef } from "@/lib/integrations/catalog";
 import { slackTest, whatsappTest } from "@/lib/integrations/messaging";
@@ -33,7 +34,8 @@ export const connectIntegration = action("admin", z.object({ provider: z.string(
     else if (provider === "openai") {
       if (!(Number(config.input_price) >= 0) || !(Number(config.output_price) >= 0)) throw new Error("Enter both prices as numbers.");
       await openAiProvider({ apiKey: v.api_key, defaultModel: v.model, inputPrice: 0, outputPrice: 0 }).check(); status = "connected"; label = v.model;
-    } else if (provider === "slack") { const r = await slackTest(v.bot_token); status = "connected"; label = r.team; }
+    } else if (provider === "xai") { await xaiProvider(v.api_key, env().XAI_BASE_URL).check(); status = "connected"; label = `Key ending ${v.api_key.slice(-4)}`; }
+    else if (provider === "slack") { const r = await slackTest(v.bot_token); status = "connected"; label = r.team; }
     else if (provider === "whatsapp") { const r = await whatsappTest(v.access_token, v.phone_number_id); status = "connected"; label = r.display_phone_number ?? null; }
     else if (provider === "http") {
       const hosts = v.allowed_hosts.split(/[\s,]+/).filter(Boolean);

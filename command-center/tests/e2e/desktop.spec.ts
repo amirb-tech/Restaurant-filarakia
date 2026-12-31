@@ -85,6 +85,17 @@ test("does not claim integrations it does not have, and accepts business data", 
   expect((await request.post("/api/ingest", { headers: { Authorization: `Bearer ${token}x` }, data: {} })).status()).toBe(401);
   await page.goto("/performance"); await expect(page.getByText("revenue, EUR").first()).toBeVisible();
 });
+test("connects Grok only with a working key, and an agent answers with it", async () => {
+  await page.goto("/integrations"); const card = page.locator("section", { hasText: "Grok (xAI)" }).first(), d = page.getByRole("dialog");
+  await card.getByRole("button", { name: "Connect" }).click(); await d.getByLabel("API key").fill("wrong-key"); await d.getByRole("button", { name: "Test and save" }).click();
+  await expect(page.getByText("xAI rejected the API key").first()).toBeVisible(); await shot(page, "grok-rejected");
+  await d.getByLabel("API key").fill("xai-e2e-4321"); await d.getByRole("button", { name: "Test and save" }).click(); await expect(card.getByText("Key ending 4321")).toBeVisible(); await shot(page, "grok-connected");
+  await page.goto("/agents"); await page.getByText("Nora", { exact: true }).click(); await page.getByRole("link", { name: "Edit" }).click(); await page.getByRole("button", { name: /Model and memory/ }).click();
+  await page.getByLabel("Provider").selectOption({ label: "xAI (Grok)" }); await expect(page.getByRole("combobox", { name: /^Model/ })).toHaveValue("grok-4.7"); await shot(page, "grok-agent");
+  await page.getByRole("button", { name: "Save agent" }).click(); await expect(page.getByRole("heading", { name: "Nora" })).toBeVisible();
+  await page.goto("/"); await page.getByRole("button", { name: "New task" }).click(); await d.getByLabel("Title").fill("Try Grok"); await d.getByLabel("Assign to").selectOption({ label: "Nora, Senior Finance Analyst" }); await d.getByRole("button", { name: "Create task" }).click(); await page.waitForURL(/tasks\/[0-9a-f-]{36}/);
+  await expect(page.locator("header").getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 }); await page.goto("/health"); await page.getByRole("button", { name: "Check now" }).click(); await expect(page.getByText("Checks finished")).toBeVisible(); await expect(page.getByText("xAI (Grok)").first()).toBeVisible();
+});
 test("creates a recurring task and changes the policy", async () => {
   await page.goto("/tasks"); await page.getByRole("button", { name: "Add schedule" }).click(); const d = page.getByRole("dialog"); await d.getByLabel("Title").fill("Weekly report"); await d.getByLabel("Repeat").selectOption({ label: "Every Monday" }); await d.getByRole("button", { name: "Add schedule" }).click(); await expect(page.getByText(/Every Monday at 09:00/)).toBeVisible(); await shot(page, "tasks");
   await page.goto("/settings"); await page.getByLabel("Tasks running at once").fill("6"); await page.getByRole("button", { name: "Save policy" }).click(); await expect(page.getByText("Policy saved")).toBeVisible(); await page.reload(); await expect(page.getByLabel("Tasks running at once")).toHaveValue("6");

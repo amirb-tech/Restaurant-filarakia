@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     const r = d.rows.find((x) => x.provider === id);
     if (r && r.status !== "disconnected") return { status: r.status, label: r.account_label, error: r.last_error, checked: r.last_checked_at, config: r.config, scopes: r.scopes };
     if (id === "anthropic" && env().ANTHROPIC_API_KEY) return { ...none, status: "configured", label: "Using the server's key", server: true };
-    if (id === "web_search") { const a = state("anthropic"); return { ...none, status: a.status, label: a.status === "disconnected" ? "Connect Anthropic to turn it on" : "Available to agents on a Claude model" }; }
+    if (id === "web_search") { const on = [["anthropic", "a Claude"], ["xai", "a Grok"]].map(([p, name]) => ({ name, ...state(p) })).filter((x) => x.status !== "disconnected"); return { ...none, status: on.length ? (on.find((x) => x.status !== "error") ?? on[0]).status : "disconnected", label: on.length ? `Available to agents on ${on.map((x) => x.name).join(" or ")} model` : "Connect Anthropic or Grok to turn it on" }; }
     return none;
   };
   return <><PageHead title="Integrations" note="A service shows as connected only after a real request to it succeeded. Credentials are encrypted and never sent to the browser." />

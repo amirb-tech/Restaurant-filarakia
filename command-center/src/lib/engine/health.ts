@@ -30,7 +30,7 @@ export async function runHealthChecks(orgId: string): Promise<void> {
 
   const [brain] = await sql`select provider, model from agents where organization_id = ${orgId} and kind = 'brain'`;
   const used = await sql`select provider, min(model) as model from agents where organization_id = ${orgId} and status = 'active' group by provider`;
-  for (const id of ["anthropic", "openai"] as const) {
+  for (const id of ["anthropic", "openai", "xai"] as const) {
     const need = used.find((u) => u.provider === id);
     const p = await getProvider(orgId, id);
     if (!p) { if (id === "anthropic" || need) await put(id, "not_configured", need ? "Agents use this provider, but it is not connected" : "Not connected"); continue; }

@@ -18,3 +18,14 @@ export function anthropicCost(model: string, u: Usage): number {
   const r = m.long && prompt > m.long.over ? m.long : m;
   return (u.input * r.input + u.cacheWrite * r.input * 1.25 + u.cacheRead * r.cacheRead + u.output * r.output) / 1e6 + u.webSearches * WEB_SEARCH_USD;
 }
+
+/** xAI list prices in USD per million tokens, from https://docs.grok.com/developers/pricing. Used only when a reply does not say what it cost. */
+export const XAI_MODELS: ModelInfo[] = [
+  { id: "grok-4.7", label: "Grok 4.7", note: "The strongest Grok", input: 2, output: 6, cacheRead: 0.5, fallback: false, long: { over: 199_999, input: 4, output: 12, cacheRead: 1 } },
+  { id: "grok-4.3", label: "Grok 4.3", note: "Cheaper, for routine work", input: 1.25, output: 2.5, cacheRead: 0.2, fallback: false, long: { over: 199_999, input: 2.5, output: 5, cacheRead: 0.4 } },
+];
+export function xaiCost(model: string, u: Usage): number {
+  if (u.usd !== undefined) return u.usd;
+  const m = XAI_MODELS.find((x) => model.startsWith(x.id)) ?? XAI_MODELS[0], r = u.input + u.cacheRead > m.long!.over ? m.long! : m;
+  return (u.input * r.input + u.cacheRead * r.cacheRead + u.output * r.output) / 1e6 + u.webSearches * 0.005;
+}
