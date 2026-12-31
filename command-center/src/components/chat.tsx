@@ -1,7 +1,7 @@
 "use client";
 import { ArrowUp, Check, History, Loader2, Mic, Plus, Square, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { decideApproval } from "@/app/actions/tasks";
 import { cn } from "@/lib/cn";
 import { subscribe } from "@/lib/supabase/client";
@@ -21,7 +21,9 @@ const EMPTY: Data = { messages: [], approvals: [], tasks: [] };
 export function Chat({ agent, voice = false, canSend, suggestions = [], className }: { agent: ChatAgent; voice?: boolean; canSend: boolean; suggestions?: string[]; className?: string }) {
   const [conv, setConv] = useState<string | null>(null), [data, setData] = useState<Data>(EMPTY), [list, setList] = useState<{ id: string; title: string; channel: string; updated_at: string }[]>([]);
   const [draft, setDraft] = useState(""), [live, setLive] = useState<{ text: string; tools: { label: string; state: string }[] } | null>(null), [error, setError] = useState(""), [aloud, setAloud] = useState(voice);
-  const abort = useRef<AbortController | null>(null), scroller = useRef<HTMLDivElement>(null), convRef = useRef<string | null>(null);
+  const abort = useRef<AbortController | null>(null), scroller = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), convRef = useRef<string | null>(null);
+  // Keep what was typed before the page became interactive. React would reset the box to the empty draft.
+  useLayoutEffect(() => { const early = box.current?.value.trimEnd(); if (early) setDraft(early); }, []);
   const speakable = useCanSpeak();
 
   const load = useCallback(async (id: string) => {
@@ -96,7 +98,7 @@ export function Chat({ agent, voice = false, canSend, suggestions = [], classNam
     <form className="border-t p-3" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
       <div className="flex items-end gap-2">
         {voice && mic.supported && <Button size="icon" variant={mic.listening ? "primary" : "secondary"} aria-label={mic.listening ? "Stop listening" : "Speak"} disabled={!canSend || Boolean(live)} onClick={mic.listening ? mic.stop : mic.start}><Mic className={mic.listening ? "animate-live" : ""} /></Button>}
-        <textarea aria-label={`Message ${agent.name}`} rows={1} className="field max-h-40 min-h-9 flex-1 resize-none py-[7px] [field-sizing:content]" placeholder={mic.listening ? "Listening…" : canSend ? `Message ${agent.name}` : "Viewers can read but not send messages"} disabled={!canSend} value={mic.listening ? mic.interim : draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(draft); } }} />
+        <textarea ref={box} aria-label={`Message ${agent.name}`} rows={1} className="field max-h-40 min-h-9 flex-1 resize-none py-[7px] [field-sizing:content]" placeholder={mic.listening ? "Listening…" : canSend ? `Message ${agent.name}` : "Viewers can read but not send messages"} disabled={!canSend} value={mic.listening ? mic.interim : draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(draft); } }} />
         {live ? <Button size="icon" aria-label="Stop" onClick={() => abort.current?.abort()}><Square /></Button> : <Button type="submit" size="icon" variant="primary" aria-label="Send" disabled={!draft.trim() || !canSend}><ArrowUp /></Button>}</div>
       {voice && !mic.supported && <p className="mt-2 text-xs text-faint">This browser has no speech recognition, so type your command. Chrome, Edge and Safari support it.</p>}
     </form></div>;

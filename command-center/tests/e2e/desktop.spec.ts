@@ -48,6 +48,11 @@ test("The Brain delegates from a conversation and reports back", async () => {
   await expect(page.getByText(/finished/).first()).toBeVisible({ timeout: 40_000 }); await expect(page.getByRole("main").getByText("Rhea").first()).toBeVisible(); await shot(page, "brain");
   await page.goto("/tasks?status=completed"); await expect(page.getByRole("main").getByRole("link", { name: /Rhea/ })).toBeVisible();
 });
+test("keeps a message typed before the page is interactive", async () => {
+  const slow = "**/_next/static/**/*.js*"; await page.route(slow, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => {}); });
+  await page.goto("/brain", { waitUntil: "commit" }); const box = page.locator("textarea[aria-label^=Message]").first(); await box.click(); await page.keyboard.type("Hello there"); await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled(); await expect(box).toHaveValue("Hello there"); await page.unroute(slow);
+});
 test("asks before a sensitive action and never acts alone", async () => {
   await page.goto("/brain"); const box = page.getByLabel(/^Message /).first(); await box.fill("Pause everyone please"); await box.press("Enter"); await expect(page.getByRole("button", { name: "Reject" })).toBeVisible();
   await expect(page.getByText("All agents are paused")).toHaveCount(0); await shot(page, "brain-approval"); await page.getByRole("button", { name: "Reject" }).click(); await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
